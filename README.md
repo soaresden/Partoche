@@ -67,7 +67,7 @@ pCloud range chaque dépôt dans un dossier « Files from <Prof> on … » : l'a
 
 Tester sur PC : `python -m http.server` dans `web/`, puis http://localhost:8000.
 
-Compiler et publier (Windows, JDK 17 + Gradle 8.11.1 + SDK Android dans `C:\Android`) : `powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1 -Version 1.0.6 -Publish` (régénère `docs/`, compile l'APK signé dans `release\`, puis `tools\release.ps1`).
+Compiler et publier (Windows, JDK 17 + Gradle 8.11.1 + SDK Android dans `D:\Android`) : `powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1 -Version 1.0.6 -Publish` (régénère `docs/`, compile l'APK signé dans `release\`, puis `tools\release.ps1`).
 
 ## Licence
 

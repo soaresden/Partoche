@@ -2,8 +2,8 @@
 #   powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1                         -> version de android\app\build.gradle
 #   powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1 -Version 1.0.6          -> passe en 1.0.6 (versionCode + 1)
 #   powershell -ExecutionPolicy Bypass -File tools\build-apk.ps1 -Publish                -> puis publie la release (tools\release.ps1)
-# Outils attendus (une fois) : JDK 17 (winget install Microsoft.OpenJDK.17), Gradle 8.11.1 dans C:\Android\gradle-8.11.1,
-# SDK Android dans C:\Android\sdk (platforms;android-35, build-tools;35.0.0). Clé de signature : android\keystore\msczplayer.jks.
+# Outils attendus (une fois) : JDK 17 (winget install Microsoft.OpenJDK.17), Gradle 8.11.1 dans D:\Android\gradle-8.11.1,
+# SDK Android dans D:\Android\sdk (platforms;android-35, build-tools;35.0.0). Clé de signature : android\keystore\msczplayer.jks.
 param([string]$Version = '', [switch]$Publish)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -25,8 +25,8 @@ Write-Host "Version $Version"
 # outils
 $jdk = Get-ChildItem 'C:\Program Files\Microsoft' -Directory -Filter 'jdk-17*' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($jdk) { $env:JAVA_HOME = $jdk.FullName; $env:Path = "$($jdk.FullName)\bin;$env:Path" }
-if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = 'C:\Android\sdk' }
-$gradle = 'C:\Android\gradle-8.11.1\bin\gradle.bat'
+if (-not $env:ANDROID_HOME) { $env:ANDROID_HOME = 'D:\Android\sdk' }
+$gradle = 'D:\Android\gradle-8.11.1\bin\gradle.bat'
 [IO.File]::WriteAllText((Join-Path $root 'android\local.properties'), "sdk.dir=$($env:ANDROID_HOME -replace '\\', '/')`n", $utf8)
 
 # docs/ (GitHub Pages) = copie de web/ + config générique (comme tools/build-docs.sh)
