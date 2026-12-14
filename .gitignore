@@ -10,6 +10,6 @@ android/keystore/
 !docs/demo/*.mscz
 upd.tgz
 
-# jeton GitHub pour tools/release.ps1 : ne jamais le publier
+# ancien jeton GitHub (tools/release.ps1 passe maintenant par gh) : ne jamais le publier
 mytoken.txt
 .claude/

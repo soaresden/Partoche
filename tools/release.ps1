@@ -1,10 +1,7 @@
-﻿# Publie une release GitHub de Partoche And Prof avec l'APK, sans outil à installer (API GitHub).
+﻿# Publie une release GitHub de Partoche And Prof avec l'APK, via gh (GitHub CLI) : pas de jeton à gérer.
 #   powershell -ExecutionPolicy Bypass -File tools\release.ps1            -> version lue dans android\app\build.gradle
 #   powershell -ExecutionPolicy Bypass -File tools\release.ps1 -Clean     -> supprime d'abord toutes les anciennes releases
-# Il faut un jeton GitHub (une fois) : github.com/settings/personal-access-tokens -> « Generate new token »
-#   Repository access : Only select repositories -> Partoche ; Permissions : Contents -> Read and write.
-# Le plus simple : colle-le seul dans mytoken.txt, à la racine du dépôt (ignoré par git).
-# Ou bien, dans PowerShell : [Environment]::SetEnvironmentVariable('GITHUB_TOKEN','<jeton>','User')
+# Une seule fois par PC : winget install GitHub.cli, puis gh auth login (connexion dans le navigateur).
 param([string]$Version = '', [switch]$Clean)
 $ErrorActionPreference = 'Stop'
 $repo = 'soaresden/Partoche'
@@ -15,33 +12,24 @@ if (-not $Version) {
 }
 # APK : dossier release\ du dépôt (ignoré par git, comme tous les .apk)
 $apk = Join-Path $root "release\Partoche And Prof $Version.apk"
-if (-not (Test-Path $apk)) { $apk = Read-Host "APK introuvable ($apk). Chemin de l'APK" }
-# jeton : mytoken.txt à la racine du dépôt (jamais publié, voir .gitignore), sinon GITHUB_TOKEN, sinon on le demande
-$token = ''
-$tokFile = Join-Path $root 'mytoken.txt'
-if (Test-Path $tokFile) { $token = (Get-Content $tokFile -Raw).Trim() }
-if (-not $token) { $token = $env:GITHUB_TOKEN }
-if (-not $token) {
-  $s = Read-Host 'Jeton GitHub' -AsSecureString
-  $token = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
-}
-$h = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json'; 'X-GitHub-Api-Version' = '2022-11-28' }
-$api = "https://api.github.com/repos/$repo"
+if (-not (Test-Path $apk)) { throw "APK introuvable : $apk (compile-le avec tools\build-apk.ps1)" }
 
-if ($Clean) {
-  $rels = Invoke-RestMethod "$api/releases?per_page=100" -Headers $h
-  foreach ($r in $rels) {
-    Write-Host "Suppression de $($r.name) ($($r.tag_name))"
-    Invoke-RestMethod -Method Delete "$api/releases/$($r.id)" -Headers $h | Out-Null
-    try { Invoke-RestMethod -Method Delete "$api/git/refs/tags/$($r.tag_name)" -Headers $h | Out-Null } catch { }
-  }
+# gh : connexion gardée par gh lui-même ; un vieux jeton dans l'environnement passerait devant, on l'ignore
+$gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
+if (-not $gh) { $gh = 'C:\Program Files\GitHub CLI\gh.exe' }
+if (-not (Test-Path $gh)) { throw 'GitHub CLI absent : winget install GitHub.cli, puis gh auth login' }
+$env:GITHUB_TOKEN = $null; $env:GH_TOKEN = $null
+function Invoke-Gh { & $gh @args; if ($LASTEXITCODE -ne 0) { throw "gh $($args[0]) $($args[1]) a échoué ($LASTEXITCODE). Si c'est la connexion : gh auth login" } }
+Invoke-Gh auth status --hostname github.com | Out-Null
+
+# -Clean : toutes les anciennes releases ; sinon seulement la même version déjà publiée (on la remplace)
+$tags = @(Invoke-Gh release list -R $repo --limit 100 --json tagName --jq '.[].tagName')
+foreach ($t in $tags) {
+  if (-not $t -or -not ($Clean -or $t -eq "v$Version")) { continue }
+  Write-Host "Suppression de $t"
+  Invoke-Gh release delete $t -R $repo --yes
+  & $gh api -X DELETE "repos/$repo/git/refs/tags/$t" --silent   # un brouillon n'a pas de tag : échec sans gravité
 }
-# même version déjà publiée : on la remplace
-try {
-  $old = Invoke-RestMethod "$api/releases/tags/v$Version" -Headers $h
-  Invoke-RestMethod -Method Delete "$api/releases/$($old.id)" -Headers $h | Out-Null
-  try { Invoke-RestMethod -Method Delete "$api/git/refs/tags/v$Version" -Headers $h | Out-Null } catch { }
-} catch { }
 
 $apkUrl = "https://github.com/$repo/releases/latest/download/Partoche.apk"
 $notes = @"
@@ -54,9 +42,14 @@ https://soaresden.github.io/Partoche/demarrer.html
 ## 🧑‍🏫 Page du prof (ordinateur ou iPad, rien à installer)
 https://soaresden.github.io/Partoche/
 "@
-$body = @{ tag_name = "v$Version"; target_commitish = 'main'; name = "Partoche And Prof $Version"; body = $notes; make_latest = 'true' } | ConvertTo-Json
-$rel = Invoke-RestMethod -Method Post "$api/releases" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json; charset=utf-8'
-Write-Host "Release créée : $($rel.html_url)"
 # nom fixe « Partoche.apk » : le lien …/releases/latest/download/Partoche.apk marche toujours
-Invoke-RestMethod -Method Post "https://uploads.github.com/repos/$repo/releases/$($rel.id)/assets?name=Partoche.apk" -Headers $h -InFile $apk -ContentType 'application/vnd.android.package-archive' | Out-Null
-Write-Host "APK envoyé. Lien direct à donner aux élèves : $apkUrl"
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ('partoche-' + [guid]::NewGuid())
+New-Item -ItemType Directory $tmp | Out-Null
+try {
+  $asset = Join-Path $tmp 'Partoche.apk'; $notesFile = Join-Path $tmp 'notes.md'
+  Copy-Item $apk $asset
+  [IO.File]::WriteAllText($notesFile, $notes, (New-Object System.Text.UTF8Encoding($false)))
+  $url = Invoke-Gh release create "v$Version" $asset -R $repo --target main --title "Partoche And Prof $Version" --notes-file $notesFile --latest
+} finally { Remove-Item -Recurse -Force $tmp }
+Write-Host "Release créée : $url"
+Write-Host "APK envoyé. Lien direct à donner aux élèves : $apkUrl (peut pointer 1 ou 2 minutes sur l'ancienne version)"
