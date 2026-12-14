@@ -2074,6 +2074,11 @@ $('#allMute').onclick = () => setAllMix(m => { m.muted = true; m.solo = false })
 $('#soundVisible').onclick = () => setAllMix((m, i) => { m.muted = !V.visible[i]; m.solo = false })
 $('#btnTracks').onclick = () => { closePops(); if ($('#tracksPanel').classList.contains('open')) return closeTracks(); $('#tracksPanel').classList.add('open'); $('#btnTracks').classList.add('on') }
 $('#tracksPanel [data-close]').onclick = closeTracks
+// volet Pistes ouvert : toucher la partition le referme, sans changer de mesure ni dessiner (faire défiler le laisse ouvert)
+for (const ev of ['pointerdown', 'click']) scroller.addEventListener(ev, e => {
+  if (!$('#tracksPanel').classList.contains('open') || (ev === 'pointerdown' && !inkOn)) return
+  e.stopPropagation(); e.preventDefault(); closeTracks()
+}, true)
 
 // ---------- noms de notes ----------
 function updateNamesUI() {

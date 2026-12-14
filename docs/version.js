@@ -1,1 +1,1 @@
-window.PARTOCHE_VERSION = '1.0.9'
+window.PARTOCHE_VERSION = '1.0.10'

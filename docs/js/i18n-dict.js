@@ -224,7 +224,7 @@ export const DICT = {
   "Tout entendre": ["Unmute all", "모두 듣기"],
   "Tout couper": ["Mute all", "모두 음소거"],
   "= affiché": ["= shown", "= 표시된 것만"],
-  "Les changements d'affichage s'appliquent quand tu fermes ce panneau (✕).": ["Display changes apply when you close this panel (✕).", "표시 변경은 이 패널을 닫을 때(✕) 적용돼요."],
+  "Les changements d'affichage s'appliquent quand tu fermes ce panneau (✕ ou touche la partition).": ["Display changes apply when you close this panel (✕ or tap the score).", "표시 변경은 이 패널을 닫을 때(✕ 또는 악보 터치) 적용돼요."],
   "Coche au moins une piste à afficher": ["Tick at least one track to show", "표시할 트랙을 하나 이상 선택하세요"],
   "Case cochée = affichée sur la partition ·": ["Ticked = shown on the score ·", "체크 = 악보에 표시 ·"],
   "son ·": ["sound ·", "소리 ·"],
