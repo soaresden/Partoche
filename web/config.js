@@ -1,6 +1,6 @@
 // Préconfiguration facultative (utile pour une page web « prof » publiée sur GitHub Pages) :
 //   teacher : true  -> la page s'ouvre directement en mode Prof
-//   link / upload / owner : premier élève déjà enregistré (lien de partage, lien de dépôt, prénom)
+//   link / upload / owner : élève déjà enregistré (lien de partage, lien de dépôt, prénom)
 window.MSCZ_SHARE = window.MSCZ_SHARE || {
   teacher: false,
   link: '',

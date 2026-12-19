@@ -98,13 +98,11 @@
     <button class="brand" id="brandBtn" title="Options"><img class="blogo" src="img/logo.svg" alt=""><span class="bname"><span>Partoche And Prof</span><small><b id="appVer"></b> · options</small></span></button>
     <span id="presLib" class="preslib" hidden><i></i><span></span></span>
     <div class="search"><svg class="ic"><use href="#i-search"/></svg><input id="q" type="search" placeholder="Rechercher une partition…" autocomplete="off"></div>
-    <button id="btnStudent" class="btn student" hidden title="Choisir l'élève"><span class="udot"></span><span id="studentLbl">Élève</span><span class="caret">▾</span></button>
+    <button id="btnStudent" class="btn student" hidden title="Mon élève et mon profil"><span class="udot"></span><span id="studentLbl">Élève</span></button>
     <label id="btnSendScore" class="btn hbtn" hidden title="Envoyer une partition à mon élève"><span>📤</span><span class="lbl">Envoyer une partition</span><input id="sendFile" type="file" accept=".mscz,.mscx" multiple hidden></label>
     <div class="hgroup">
-      <button id="btnAgenda" class="btn hbtn" title="Cours et agenda"><span>📅</span><span class="lbl teacheronly">Mon agenda</span><span class="lbl eleveonly">Mes cours</span><i id="agendaCount" class="pcount warn" hidden></i></button>
       <button id="btnAsks" class="btn hbtn" hidden title="Demandes d'avis"><span>💬</span><span class="lbl teacheronly">Demandes</span><i id="asksCount" class="pcount warn" hidden></i></button>
-      <button id="btnPres" class="btn hbtn pres" hidden title="Présences et temps de travail de mes élèves"><span>📊</span><span class="lbl">Présences</span><i id="presCount" class="pcount" hidden></i></button>
-      <button id="btnTuto" class="btn hbtn teacheronly" title="Le mode d'emploi pour tes élèves, à leur envoyer"><span>📘</span><span class="lbl">Tuto élève</span></button>
+      <button id="btnPres" class="btn hbtn pres" hidden title="Temps de travail de mon élève"><span>📊</span><span class="lbl">Temps de travail</span></button>
       <button id="btnMore" class="btn hbtn more" title="Trouver et ajouter des partitions"><span class="plus">＋</span><span class="lbl">Partitions</span></button>
     </div>
     <div class="hgroup hend">
@@ -129,7 +127,6 @@
     <select id="labelSel" class="labelsel" title="Filtrer par étiquette"></select>
     <span id="count" class="muted"></span>
   </div>
-  <div id="liveBar" class="livebar" hidden><span id="liveTxt"></span><button id="liveEnd" class="btn chipbtn" hidden>📝 Fin du cours : noter le travail</button></div>
   <div class="libwrap">
   <main id="libBody">
     <div id="grid" class="grid"></div>
@@ -139,10 +136,6 @@
       <p class="muted">Tu peux aussi ouvrir un fichier .mscz depuis ton gestionnaire de fichiers avec Partoche And Prof.</p>
     </div>
   </main>
-  <aside id="agendaSide" class="agside" hidden>
-    <div class="sidehead"><b>Prochains cours</b><span><button id="sideNew" class="btn chipbtn" title="Proposer un cours">＋</button><button id="sideOpen" class="btn chipbtn">Agenda</button></span></div>
-    <div id="sideList" class="sidelist"></div>
-  </aside>
   </div>
 </section>
 
@@ -306,8 +299,8 @@
       <div class="seg small" id="setRole"><button data-v="eleve">Élève</button><button data-v="prof">Prof</button></div></div>
     <label class="setrow" hidden><div><b>Mode démo</b><div class="muted">Partitions d'exemple (domaine public) avec des annotations de démonstration</div></div><input type="checkbox" id="setDemo"></label>
     <div class="setrow" id="profRow"><div><b>Mon emoji et ma couleur</b><div class="muted" id="profNote">Ton prof les voit à côté de ton prénom et sur tes annotations</div><div class="profrow"><input id="profEmoIn" class="txt emoin" maxlength="12" placeholder="🎻" title="Tape ou colle ton emoji"><button class="btn chipbtn" id="profEmoAll">Tous les emojis</button><label class="colpick" title="Ta couleur"><input type="color" id="profColIn" value="#9b3fc0"><span>Ma couleur</span></label></div><div class="emoall" id="profEmoGrid" hidden></div></div></div>
-    <div class="setrow" id="profReset" hidden><div><b>Se déconnecter</b><div class="muted">Efface ton prénom, tes élèves et leurs mots de passe de ce navigateur, puis relance la configuration</div></div><button class="btn chipbtn danger" id="setProfReset">Se déconnecter</button></div>
-    <div class="setrow" id="notifRow" hidden><div><b>Notifications</b><div class="muted">Te prévenir quand un élève propose un cours ou arrive en ligne (garde l'onglet ouvert) <span id="notifState"></span></div></div><button class="btn chipbtn" id="setNotif">Activer</button></div>
+    <div class="setrow" id="profReset" hidden><div><b>Se déconnecter</b><div class="muted">Efface ton prénom et les liens de ton élève de ce navigateur, puis relance la configuration</div></div><button class="btn chipbtn danger" id="setProfReset">Se déconnecter</button></div>
+    <div class="setrow" id="notifRow" hidden><div><b>Notifications</b><div class="muted">Te prévenir quand ton élève arrive en ligne ou te demande ton avis (garde l'onglet ouvert) <span id="notifState"></span></div></div><button class="btn chipbtn" id="setNotif">Activer</button></div>
     <div class="setrow" id="langRow" hidden><div><b>Langue</b><div class="muted">Langue de cette page</div></div><select id="langSel" class="langsel"></select></div>
     <div class="setrow eleveonly"><div><b>Mes tags</b><div class="muted">Crée tes étiquettes, avec emoji et couleur</div></div><button class="btn chipbtn" id="setLabels">🏷️ Gérer</button></div>
     <div class="setrow"><div><b>Tuto</b><div class="muted">La visite guidée des fonctions</div></div><button class="btn chipbtn" id="setTuto">Revoir le tuto</button></div>
@@ -389,7 +382,7 @@
     <h4>Tu es…</h4>
     <div class="obroles">
       <button data-role="eleve"><span class="obic">🎻</span><b>Élève / musicien</b><small>Je lis et j'annote mes partitions, et je les partage avec mon prof</small></button>
-      <button data-role="prof"><span class="obic">🧑‍🏫</span><b>Prof</b><small>Je vois les partitions de mes élèves et je leur envoie mes annotations</small></button>
+      <button data-role="prof"><span class="obic">🧑‍🏫</span><b>Prof</b><small>Je vois les partitions de mon élève et je lui envoie mes annotations</small></button>
     </div>
     <div class="dlg-btns obbtns">
       <button id="obDemo" class="btn" disabled hidden>Essayer la démo</button>
@@ -462,48 +455,27 @@
   </div>
 </div>
 
-<!-- ============ TUTO ÉLÈVE (prof) ============ -->
-<div id="tutoDlg" class="dlg" hidden>
-  <div class="dlg-card big tutocard">
-    <div class="panel-head"><h3>📘 Tuto pour mes élèves</h3><button class="btn icon" id="tutoClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
-    <div class="tutobar">
-      <p class="muted small">La page que suit un nouvel élève : compte pCloud, appli sur sa tablette, puis le lien qu'il t'envoie. Partage-la-lui.</p>
-      <div class="tutobtns">
-        <button id="tutoShare" class="btn primary">📤 Partager avec un élève</button>
-        <a id="tutoWa" class="btn" target="_blank" rel="noopener">WhatsApp</a>
-        <a id="tutoMail" class="btn">Email</a>
-        <button id="tutoCopy" class="btn">🔗 Copier le lien</button>
-        <a class="btn" href="https://github.com/soaresden/Partoche/releases/latest/download/Partoche.apk" title="Lien direct de l'appli Android de l'élève">⬇️ APK</a>
-        <a id="tutoOpen" class="btn" target="_blank" rel="noopener">↗ Ouvrir</a>
-      </div>
-    </div>
-    <iframe id="tutoFrame" class="tutoframe" title="Tuto élève" loading="lazy"></iframe>
-  </div>
-</div>
-
-<!-- ============ ÉLÈVES (prof) ============ -->
+<!-- ============ MON ÉLÈVE (prof) ============ -->
 <div id="studentsDlg" class="dlg" hidden>
   <div class="dlg-card big">
-    <div class="panel-head"><h3>Mes élèves</h3><button class="btn icon" id="stClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
+    <div class="panel-head"><h3>Mon élève</h3><button class="btn icon" id="stClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
     <div class="mecard" id="meCard">
       <button class="meemo" id="meEmo" title="Choisir mon emoji"></button>
       <div class="meinfo">
         <input id="stMe" class="txt" placeholder="Ton prénom">
         <div class="profrow"><input id="meEmoIn" class="txt emoin" maxlength="12" placeholder="🎼" title="Tape ou colle ton emoji"><button class="btn chipbtn" id="meEmoAll">Tous les emojis</button><label class="colpick" title="Ta couleur"><input type="color" id="meColIn" value="#2f7de1"><span>Ma couleur</span></label></div>
-        <div class="muted small">Ton prénom, ton emoji et ta couleur s'affichent chez tes élèves, sur tes annotations.</div>
+        <div class="muted small">Ton prénom, ton emoji et ta couleur s'affichent chez ton élève, sur tes annotations.</div>
       </div>
     </div>
     <div class="emoall" id="meEmoGrid" hidden></div>
-    <div id="stList" class="stgrid"></div>
-    <div class="stbackup"><button class="btn chipbtn primary" id="stTuto">📘 Envoyer le tuto à un nouvel élève</button><button class="btn chipbtn" id="stPaste">📋 Coller un code</button><button class="btn chipbtn" id="stCopyCode">🔑 Copier mon code de sauvegarde</button><button class="btn chipbtn" id="stExport">💾 Fichier de sauvegarde</button><label class="btn chipbtn">📂 Restaurer un fichier<input id="stImport" type="file" accept=".json,.txt,application/json,text/plain" hidden></label><span class="muted small">Le code (texte « P1.… ») ou le fichier regroupent tes élèves, leurs liens et mots de passe : garde-les pour toi.</span></div>
-    <div id="stForm" class="stform" hidden>
-      <h4 id="stFormTitle">Ajouter un élève</h4>
+    <div id="stForm" class="stform">
       <div class="setrow"><div><b>Prénom de l'élève</b></div><input id="stName" class="txt" placeholder="Ex. Camille"></div>
       <div class="setrow"><div><b>Lien de partage</b><div class="muted">Lien pCloud du dossier de partitions de l'élève</div></div><input id="stLink" class="txt" placeholder="https://e.pcloud.link/publink/show?code=…"></div>
       <div class="setrow"><div><b>Mot de passe</b></div><input id="stPwd" class="txt" type="password" autocomplete="off"></div>
       <div class="setrow"><div><b>Lien de dépôt</b><div class="muted">Lien « Demander des fichiers » de l'élève, pour lui envoyer tes annotations et des partitions</div></div><input id="stUpload" class="txt" placeholder="https://e.pcloud.link/puplink/show?code=…"></div>
-      <div class="dlg-btns"><button id="stCancelEdit" class="btn">Annuler</button><button id="stSave" class="btn primary">Ajouter</button></div>
+      <div class="dlg-btns"><button class="btn" id="stPaste">📋 Coller un code</button><button id="stSave" class="btn primary">Enregistrer</button></div>
       <p class="muted small">Ces liens, c'est ton élève qui te les donne : son appli les crée et prépare le message (Options → Partager avec mon prof).</p>
+      <div class="stbackup"><button class="btn chipbtn" id="stCopyCode">🔑 Copier mon code de sauvegarde</button><span class="muted small">Pour retrouver cette page sur un autre appareil : colle-y ce code. Il contient le mot de passe, garde-le pour toi.</span></div>
     </div>
   </div>
 </div>
@@ -540,71 +512,9 @@
 
 <div id="presDlg" class="dlg" hidden>
   <div class="dlg-card big">
-    <div class="panel-head"><h3>📊 Présences de mes élèves</h3><span><button class="btn icon" id="presRefresh" title="Relire"><svg class="ic"><use href="#i-refresh"/></svg></button><button class="btn icon" id="presClose"><svg class="ic"><use href="#i-close"/></svg></button></span></div>
-    <p class="muted small">En ligne maintenant, et temps passé sur les partitions ces 7 derniers jours. Touche un élève pour le détail.</p>
+    <div class="panel-head"><h3>📊 Temps de travail</h3><span><button class="btn icon" id="presRefresh" title="Relire"><svg class="ic"><use href="#i-refresh"/></svg></button><button class="btn icon" id="presClose"><svg class="ic"><use href="#i-close"/></svg></button></span></div>
+    <p class="muted small">Temps passé sur les partitions ces 7 derniers jours.</p>
     <div id="presList" class="preslist"></div>
-  </div>
-</div>
-
-<div id="agendaDlg" class="dlg settings" hidden>
-  <div class="dlg-card big agcard">
-    <div class="panel-head"><h3 id="agTitle">📅 Mon agenda</h3><span class="agnav"><button id="agDispo" class="btn chipbtn" hidden>⚙️ Mes disponibilités</button><button id="agToday" class="btn chipbtn">Aujourd'hui</button><button id="agPrev" class="btn icon" title="Semaine précédente">‹</button><span id="agRange"></span><button id="agNext" class="btn icon" title="Semaine suivante">›</button><button id="agNew" class="btn primary">＋ Proposer un cours</button><button class="btn icon" id="agClose"><svg class="ic"><use href="#i-close"/></svg></button></span></div>
-    <p class="muted small">Le planning de tous tes élèves. Touche une case vide pour proposer un cours ; un cours n'est confirmé que quand vous l'avez accepté tous les deux.</p>
-    <div id="agGrid" class="aggrid"></div>
-    <div class="aglegend"><span class="s-ok">Confirmé</span><span class="s-wait">En attente</span><span class="s-busy">Occupé / pas dispo</span></div>
-  </div>
-</div>
-
-<div id="myLessons" class="dlg" hidden>
-  <div class="dlg-card big">
-    <div class="panel-head"><h3>📅 Mes cours</h3><button class="btn icon" id="mlClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
-    <div id="mlList" class="sidelist"></div>
-    <div class="dlg-btns"><button id="mlWeek" class="btn">📅 Voir ses disponibilités</button><button id="mlNew" class="btn primary">＋ Proposer un cours</button></div>
-  </div>
-</div>
-
-<div id="lessonDlg" class="dlg" hidden>
-  <div class="dlg-card">
-    <h3 id="lfTitle">Proposer un cours</h3>
-    <div class="setrow" id="lfStudentRow"><div><b>Élève</b></div><select id="lfStudent" class="txt"></select></div>
-    <div class="setrow"><div><b>Jour</b></div><input id="lfDate" type="date" class="txt"></div>
-    <div class="setrow"><div><b>Heure</b></div><input id="lfTime" type="time" class="txt" step="900"></div>
-    <div class="setrow"><div><b>Durée</b></div><select id="lfDur" class="txt"><option value="30">30 min</option><option value="45">45 min</option><option value="60">1 h</option><option value="90">1 h 30</option><option value="120">2 h</option></select></div>
-    <div class="setrow" id="lfRepRow"><div><b>Répéter</b></div><select id="lfRep" class="txt"><option value="0">Une seule fois</option><option value="7">Chaque semaine</option><option value="14">Toutes les 2 semaines</option></select></div>
-    <div class="setrow" id="lfEndRow" hidden><div><b>Combien ?</b><div class="muted">un nombre de cours, ou une date de fin</div></div><span class="lfend"><input id="lfCount" type="number" min="2" max="52" value="5" class="txt"> cours <span class="muted">ou jusqu'au</span> <input id="lfUntil" type="date" class="txt"></span></div>
-    <p class="muted small" id="lfSum"></p>
-    <p class="muted small">L'autre reçoit la demande et l'accepte ou propose un autre horaire.</p>
-    <div class="dlg-btns"><button id="lfBusy" class="btn" hidden>⛔ Plutôt : je ne suis pas dispo</button><button id="lfCancel" class="btn">Annuler</button><button id="lfOk" class="btn primary">Envoyer la demande</button></div>
-  </div>
-</div>
-
-<div id="lessonView" class="dlg" hidden>
-  <div class="dlg-card">
-    <div class="panel-head"><h3>Cours</h3><button class="btn icon" id="lvClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
-    <div id="lvBody"></div>
-    <div id="lvActs" class="lvacts"></div>
-  </div>
-</div>
-
-<div id="hwDlg" class="dlg" hidden>
-  <div class="dlg-card big">
-    <h3 id="hwTitle">À bosser</h3>
-    <p class="muted small" id="hwSub"></p>
-    <textarea id="hwText" rows="4" placeholder="Ex. Mesures 12 à 24 lentement, travailler le détaché, gammes de ré majeur…"></textarea>
-    <h4>Partitions à travailler</h4>
-    <div id="hwScores" class="hwpicks"></div>
-    <select id="hwAdd" class="txt hwadd" hidden></select>
-    <div class="dlg-btns"><button id="hwCancel" class="btn">Annuler</button><button id="hwOk" class="btn primary">Envoyer à l'élève</button></div>
-  </div>
-</div>
-
-<div id="hwShow" class="dlg" hidden>
-  <div class="dlg-card newcard">
-    <div class="newburst">📝</div>
-    <h3 id="hsTitle">À bosser</h3>
-    <p class="muted small" id="hsSub"></p>
-    <div id="hsBody" class="hsbody"></div>
-    <div class="dlg-btns"><button id="hsOk" class="btn primary">C'est noté !</button></div>
   </div>
 </div>
 
@@ -614,27 +524,6 @@
     <p class="muted small">Sa page n'est peut-être pas ouverte : envoie-lui un petit message (WhatsApp, SMS, mail…).</p>
     <p class="hwtext" id="ntTxt"></p>
     <div class="dlg-btns"><button id="ntLater" class="btn">Plus tard</button><button id="ntSend" class="btn primary">📨 Envoyer un message</button></div>
-  </div>
-</div>
-
-<div id="dispoDlg" class="dlg" hidden>
-  <div class="dlg-card big">
-    <div class="panel-head"><h3>⚙️ Mes disponibilités</h3><button class="btn icon" id="dpClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
-    <p class="muted small">Tes élèves voient ces créneaux comme « Occupé » ou « Pas dispo » : jamais les noms des autres élèves ni tes notes.</p>
-    <h4>Horaires de cours</h4>
-    <div class="setrow"><div><b>De</b> <input id="dpFrom" type="time" class="txt" step="1800"> <b>à</b> <input id="dpTo" type="time" class="txt" step="1800"></div><div class="muted small">ex. 08:00 – 20:00 : le dernier cours d'une heure commence à 19:00</div></div>
-    <h4>Jours où je ne donne pas cours</h4>
-    <div id="dpDays" class="hwpicks"></div>
-    <div class="dlg-btns"><button id="dpSave" class="btn primary">Enregistrer</button></div>
-    <h4>Indisponibilités</h4>
-    <div id="dpList" class="dplist"></div>
-    <div class="dpadd">
-      <label><input type="checkbox" id="dpAll"> Journée(s) entière(s)</label>
-      <span><input id="dpDate" type="date" class="txt"><span id="dpEndRow" hidden> au <input id="dpDateEnd" type="date" class="txt"></span></span>
-      <span id="dpTimes"><input id="dpA" type="time" class="txt" step="900"> – <input id="dpB" type="time" class="txt" step="900"></span>
-      <input id="dpNote" class="txt" placeholder="Note pour toi (ex. concert, vacances)">
-      <button id="dpAdd" class="btn">⛔ Ajouter</button>
-    </div>
   </div>
 </div>
 
@@ -651,14 +540,6 @@
   <div class="dlg-card big">
     <div class="panel-head"><h3>💬 Demandes d'avis</h3><button class="btn icon" id="asksClose"><svg class="ic"><use href="#i-close"/></svg></button></div>
     <div id="askList" class="asklist"></div>
-  </div>
-</div>
-
-<div id="todoDlg" class="dlg" hidden>
-  <div class="dlg-card big">
-    <h3>📌 En attente de ta réponse</h3>
-    <div id="todoList" class="todolist"></div>
-    <div class="dlg-btns"><button id="todoLater" class="btn">Plus tard</button><button id="todoAgenda" class="btn">📅 Ouvrir mon agenda</button></div>
   </div>
 </div>
 

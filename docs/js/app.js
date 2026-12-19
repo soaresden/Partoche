@@ -14,16 +14,16 @@ const $$ = s => Array.from(document.querySelectorAll(s))
 const native = window.MsczNative || null
 const bridge = window.__native = {}
 const SHARE = window.MSCZ_SHARE || {}
-// rôle : 'eleve' (ses partitions, ses annotations) ou 'prof' (lit les partitions partagées par ses élèves et les annote)
+// rôle : 'eleve' (ses partitions, ses annotations) ou 'prof' (lit les partitions partagées par son élève et les annote)
 let ROLE = lsGet('mcsz:role', '')
 if (SHARE.teacher) ROLE = 'prof'   // page web du prof
 const TEACHER = ROLE === 'prof'
 const DEMO = !!lsGet('mcsz:demo', false)
 if (TEACHER) document.body.classList.add('teacher')
-// prof : liste de ses élèves { id, name, link, pwd, upload }
+// prof : son élève { id, name, link, pwd, upload } (gardé dans une liste, comme avant ; seul l'élève courant sert)
 function students() {
   let l = lsGet('mcsz:students', null)
-  if (!l) {   // page préconfigurée (config.js) : premier élève déjà connu
+  if (!l) {   // page préconfigurée (config.js) : élève déjà connu
     l = SHARE.link ? [{ id: 's1', name: SHARE.owner || 'Élève', link: SHARE.link, pwd: lsGet('mcsz:sharePwd', ''), upload: SHARE.upload || '' }] : []
     lsSet('mcsz:students', l)
   }
@@ -38,29 +38,30 @@ function unpackCode(txt) {
   const m = String(txt || '').match(/P1\.([A-Za-z0-9_-]+)/); if (!m) return null
   try { const t = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')); return JSON.parse(new TextDecoder().decode(Uint8Array.from(t, c => c.charCodeAt(0)))) } catch { return null }
 }
-// ajoute / met à jour les élèves contenus dans un code ; renvoie { add, upd, last }
+// connecte l'élève contenu dans un code (invitation ou sauvegarde)
 function applyCode(o) {
   const list = o && (o.k === 'b' ? (o.s || []) : o.k === 'e' ? [o] : null); if (!list) return null
-  const l = students(); let add = 0, upd = 0, last = null
+  const l = students(); let last = null
   for (const x of list) {
     const st = { name: x.n || x.name, link: x.l || x.link, pwd: x.p != null ? x.p : x.pwd, upload: x.u || x.upload || '', emoji: x.e || x.emoji, color: x.c || x.color }
     if (!st.link) continue
     Object.keys(st).forEach(k => st[k] === undefined && delete st[k])
     const code = (String(st.link).match(/code=([A-Za-z0-9]+)/) || [])[1]
     const i = l.findIndex(y => code && (String(y.link).match(/code=([A-Za-z0-9]+)/) || [])[1] === code)
-    if (i >= 0) { l[i] = { ...l[i], ...st }; upd++; last = l[i] } else { last = { id: 's' + Date.now() + '' + add, ...st }; l.push(last); add++ }
+    if (i >= 0) { l[i] = { ...l[i], ...st }; last = l[i] } else { last = { id: 's' + Date.now() + l.length, ...st }; l.push(last) }
   }
+  if (!last) return null
   saveStudents(l)
-  if (o.k === 'b') { if (o.me && !lsGet('mcsz:me', '')) lsSet('mcsz:me', o.me); const g = lsGet('mcsz:global', {}); if (o.pr && !g.profile) g.profile = o.pr; if (o.dp && !g.dispo) g.dispo = o.dp; lsSet('mcsz:global', g) }
-  if (last && o.k === 'e') lsSet('mcsz:student', last.id)
-  return { add, upd, last }
+  if (o.k === 'b') { if (o.me && !lsGet('mcsz:me', '')) lsSet('mcsz:me', o.me); const g = lsGet('mcsz:global', {}); if (o.pr && !g.profile) g.profile = o.pr; lsSet('mcsz:global', g) }
+  if (list.length === 1) lsSet('mcsz:student', last.id)
+  return curStudent()
 }
-const studentsCode = () => packCode({ k: 'b', me: lsGet('mcsz:me', ''), pr: (lsGet('mcsz:global', {}) || {}).profile || null, dp: (lsGet('mcsz:global', {}) || {}).dispo || null, s: students().map(x => ({ n: x.name, l: x.link, p: x.pwd || '', u: x.upload || '', e: x.emoji, c: x.color })) })
+const backupCode = () => packCode({ k: 'b', me: lsGet('mcsz:me', ''), pr: (lsGet('mcsz:global', {}) || {}).profile || null, s: [curStudent()].filter(Boolean).map(x => ({ n: x.name, l: x.link, p: x.pwd || '', u: x.upload || '', e: x.emoji, c: x.color })) })
 // lien d'invitation ouvert par la prof : …/Partoche/#P1.xxxx
 let _codeMsg = ''
 if (TEACHER && /P1\./.test(location.hash)) {
   const r = applyCode(unpackCode(decodeURIComponent(location.hash)))
-  _codeMsg = r ? (r.add ? '✓ ' + (r.last && r.last.name || 'Élève') + ' ajouté(e) à tes élèves' : '✓ ' + (r.last && r.last.name || 'Élève') + ' mis(e) à jour') : 'Lien d’invitation illisible'
+  _codeMsg = r ? '✓ Partitions de ' + (r.name || 'ton élève') + ' connectées' : 'Lien d’invitation illisible'
   try { history.replaceState(null, '', location.pathname + location.search) } catch { }
 }
 function curStudent() { const l = students(); return l.find(x => x.id === lsGet('mcsz:student', '')) || l[0] || null }
@@ -371,7 +372,7 @@ async function teacherLibrary(pwdTry) {
     return
   }
   const st = curStudent()
-  if (!st) { files = []; renderLibrary(); openStudents(true); return }
+  if (!st) { files = []; renderLibrary(); openStudent(); return }
   const pwd = pwdTry != null ? pwdTry : (st.pwd || '')
   busy('Connexion aux partitions de ' + st.name + '…')
   share = null
@@ -429,82 +430,27 @@ function askPassword(err) {
   $('#loginPwd').onkeydown = e => { if (e.key === 'Enter') go() }
 }
 const parseLinkCode = l => { const m = String(l || '').match(/code=([A-Za-z0-9]+)/); return m ? m[1] : '' }
-// ---- prof : choix / gestion des élèves ----
+// ---- prof : son élève (liens) et sa propre carte ----
 function paintStudentBtn() {
   const st = curStudent()
   $('#btnStudent').hidden = !TEACHER
   $('#btnSendScore').hidden = !TEACHER || !st
   if (st) $('#btnSendScore').title = 'Envoyer une partition (.mscz) à ' + st.name
-  $('#studentLbl').textContent = st ? (st.emoji ? st.emoji + ' ' : '') + st.name : 'Ajouter un élève'
+  $('#studentLbl').textContent = st ? (st.emoji ? st.emoji + ' ' : '') + st.name : 'Connecter mon élève'
   $('#btnStudent .udot').style.background = (st && st.color) || ''
   const b = document.querySelector('#library .bname > span')
   if (b && TEACHER) b.textContent = st ? 'Partitions de ' + st.name : 'Partoche And Prof'
 }
-let stEdit = null
-function openStudents(addFirst) {
-  $('#stMe').value = lsGet('mcsz:me', '') || ''
-  paintMe(); renderStudents()
-  if (addFirst || !students().length) fillStudentForm(null, true); else $('#stForm').hidden = true
+function openStudent() {
+  const st = curStudent() || {}
+  $('#stMe').value = lsGet('mcsz:me', '') || ''; paintMe()
+  $('#stName').value = st.name || ''; $('#stLink').value = st.link || ''
+  $('#stPwd').value = st.pwd || ''; $('#stUpload').value = st.upload || ''
+  $('#stCopyCode').parentElement.hidden = !st.link
   $('#studentsDlg').hidden = false
   if (!$('#stMe').value) setTimeout(() => $('#stMe').focus(), 50)
-  refreshStudentCards()
 }
 const hexA2 = (h, a) => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); if (!m) return ''; const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})` }
-function renderStudents() {
-  const box = $('#stList'); box.innerHTML = ''
-  const cur = curStudent()
-  for (const st of students()) {
-    const d = document.createElement('div'); d.className = 'stcard' + (cur && cur.id === st.id ? ' on' : '')
-    const col = st.color || '#7a7f8c'
-    d.style.setProperty('--sc', col); d.style.setProperty('--scbg', hexA2(col, .22)); d.style.setProperty('--scbg2', hexA2(col, .06))
-    d.innerHTML = '<div class="stemo"></div><b></b><span class="stsub"></span><span class="stpres" hidden>● en ligne</span>'
-      + '<div class="stact"><button title="Modifier">✎</button><button title="Retirer">🗑</button></div>'
-    d.querySelector('.stemo').textContent = st.emoji || (st.name || '?').trim().charAt(0).toUpperCase()
-    d.querySelector('b').textContent = st.name
-    d.querySelector('.stsub').textContent = (cur && cur.id === st.id ? 'ouvert · ' : '') + (st.upload ? 'lecture + envoi' : 'lecture seule')
-    const p = presOf.get(st.id)
-    if (p) { const e = d.querySelector('.stpres'); e.hidden = false; e.textContent = '● est en ligne' }
-    const [be, bd] = d.querySelectorAll('.stact button')
-    d.onclick = e => { if (e.target.closest('.stact')) return; lsSet('mcsz:student', st.id); $('#studentsDlg').hidden = true; share = null; presAfterSwitch(); teacherLibrary() }
-    be.onclick = () => fillStudentForm(st, true)
-    bd.onclick = () => { if (!confirm('Retirer ' + st.name + ' de ta liste ?')) return; saveStudents(students().filter(x => x.id !== st.id)); renderStudents(); paintStudentBtn() }
-    box.appendChild(d)
-  }
-  const add = document.createElement('button'); add.className = 'stcard add'
-  add.innerHTML = '<div class="stemo">＋</div><b>Ajouter un élève</b><span class="stsub">avec les liens qu’il t’a envoyés</span>'
-  add.onclick = () => fillStudentForm(null, true)
-  box.appendChild(add)
-}
-// emoji / couleur choisis par chaque élève (lus dans son !Settings.json) + présence
-const presOf = new Map()
-async function refreshStudentCards() {
-  for (const st of students()) {
-    if (st.link && st.pwd) (async () => {
-      try {
-        const pf = new PublicFolder(st.link, st.pwd); await pf.list()
-        const f = pf.files(pf.root, c => c.name.toLowerCase() === '!settings.json')[0]; if (!f) return
-        const d = parseJ(await pf.text(f.meta.fileid)); const pr = d && d.global && d.global.profile; if (!pr) return
-        const l = students(), x = l.find(y => y.id === st.id); if (!x || (x.emoji === pr.emoji && x.color === pr.color)) return
-        x.emoji = pr.emoji; x.color = pr.color; saveStudents(l); paintStudentBtn()
-        if (!$('#studentsDlg').hidden) renderStudents()
-      } catch { }
-    })()
-    if (st.link) (async () => {
-      const o = await presPollTopic(presTopicFor(st.link))
-      if (o) { presOf.set(st.id, o); adoptStudentLook(st, o) } else presOf.delete(st.id)
-      if (!$('#studentsDlg').hidden) renderStudents()
-    })()
-  }
-}
-function fillStudentForm(st, show) {
-  stEdit = st
-  $('#stForm').hidden = !show
-  $('#stFormTitle').textContent = st ? 'Modifier ' + st.name : 'Ajouter un élève'
-  $('#stSave').textContent = st ? 'Enregistrer' : 'Ajouter'
-  $('#stName').value = st ? st.name : ''; $('#stLink').value = st ? st.link : ''
-  $('#stPwd').value = st ? st.pwd || '' : ''; $('#stUpload').value = st ? st.upload || '' : ''
-  if (show) setTimeout(() => { $('#stForm').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); if (!st) $('#stName').focus() }, 30)
-}
 // ma carte (prof) : prénom, emoji, couleur
 function paintMe() {
   const pr = G.profile || {}
@@ -524,7 +470,6 @@ const toggleEmoGrid = g => {
 $('#meEmoAll').onclick = () => toggleEmoGrid($('#meEmoGrid'))
 $('#meEmo').onclick = () => toggleEmoGrid($('#meEmoGrid'))
 $('#stMe').addEventListener('change', e => { lsSet('mcsz:me', e.target.value.trim()); G.myName = e.target.value.trim(); saveGlobal(); presSend(true) })
-$('#stCancelEdit').onclick = () => fillStudentForm(null, false)
 $('#stSave').onclick = async () => {
   const name = $('#stName').value.trim(), link = $('#stLink').value.trim()
   if (!$('#stMe').value.trim()) { toast('Indique d’abord ton prénom (en haut)'); $('#stMe').focus(); return }
@@ -535,18 +480,18 @@ $('#stSave').onclick = async () => {
     if (parseLinkCode(upload) && parseLinkCode(upload) === parseLinkCode(link)) { toast('Le lien de dépôt est le même que le lien de partage : il faut le lien « Demander des fichiers » du dossier Prof', 6000); return }
     $('#stSave').disabled = true; $('#stSave').textContent = 'Vérification…'
     const ck = await checkUploadLink(upload)
-    $('#stSave').disabled = false; $('#stSave').textContent = stEdit ? 'Enregistrer' : 'Ajouter'
+    $('#stSave').disabled = false; $('#stSave').textContent = 'Enregistrer'
     if (!ck.ok) { toast('Lien de dépôt : ' + ck.error + '. Demande à ton élève le lien créé avec « Demander des fichiers » sur son dossier Prof.', 7000); return }
     toast('✓ Lien de dépôt vérifié' + (ck.folder ? ' (dossier « ' + ck.folder + ' »)' : ''), 3000)
   }
-  const l = students()
-  const o = { ...(stEdit || {}), id: stEdit ? stEdit.id : 's' + Date.now(), name, link, pwd: $('#stPwd').value, upload }
-  if (stEdit) l[l.findIndex(x => x.id === stEdit.id)] = o; else l.push(o)
+  const l = students(), cur = curStudent()
+  const o = { ...(cur || {}), id: cur ? cur.id : 's' + Date.now(), name, link, pwd: $('#stPwd').value, upload }
+  if (cur) l[l.findIndex(x => x.id === cur.id)] = o; else l.push(o)
   saveStudents(l); lsSet('mcsz:student', o.id)
   $('#studentsDlg').hidden = true; share = null; presAfterSwitch(); teacherLibrary()
 }
 $('#stClose').onclick = () => { $('#studentsDlg').hidden = true; paintStudentBtn() }
-$('#btnStudent').onclick = () => openStudents(false)
+$('#btnStudent').onclick = openStudent
 
 // suivi des envois du prof (appli de l'élève) : vu / pas vu + notification Android
 const guestSeen = () => lsGet('mcsz:guestSeen', {})
@@ -678,18 +623,17 @@ async function presTick(force) {
   if (document.hidden) return
   pres.other = await presPollTopic(presTopic())
   if (TEACHER && pres.other && (pres.other.e || pres.other.c)) adoptStudentLook(curStudent(), pres.other)
-  if (pres.other && !pres.was) { const po = presOther(); if (po) toast(po.label + ' est en ligne' + (po.same ? ', sur cette partition' : ''), 3500) }
+  if (pres.other && !pres.was) { const po = presOther(); if (po) { toast(po.label + ' est en ligne' + (po.same ? ', sur cette partition' : ''), 3500); notifyProf(po.label + ' est en ligne', 'sur Partoche And Prof', 'on:' + Math.floor(Date.now() / 1800000)) } }
   pres.was = !!pres.other
   paintNet(); paintPresence()
 }
-// emoji / couleur annoncés par l'élève (présence) -> vignette
+// emoji / couleur annoncés par l'élève (présence) -> bouton en haut
 function adoptStudentLook(st, o) {
   if (!st) return
   const l = students(), x = l.find(y => y.id === st.id); if (!x) return
   const e = o.e || x.emoji, c = /^#[0-9a-f]{6}$/i.test(o.c || '') ? o.c : x.color
   if (x.emoji === e && x.color === c) return
   x.emoji = e; x.color = c; saveStudents(l); paintStudentBtn()
-  if (!$('#studentsDlg').hidden) renderStudents()
 }
 function presAfterSwitch() { peerTags = {};  pres.other = null; pres.was = false; pres.last = ''; paintPresence(); setTimeout(() => presTick(true), 300) }
 setInterval(() => presTick(), 20000)
@@ -765,12 +709,11 @@ $('#demoQuit').onclick = () => setDemo(false)
 // ---- visite guidée ----
 const TOUR_LIB = () => [
   { sel: '#demoBar', title: 'Mode démo', text: 'Des partitions d’exemple avec des annotations fictives, pour tout essayer sans rien casser.' },
-  { sel: '#btnStudent', title: 'Tes élèves', text: 'Choisis l’élève dont tu veux voir les partitions, ou ajoute-en un avec les liens qu’il t’a donnés.' },
+  { sel: '#btnStudent', title: 'Ton élève', text: 'Les liens de ton élève, ton prénom, ton emoji et ta couleur.' },
   { sel: '.lrow:not(.lhead) .pv', title: 'Écouter un extrait', text: '▶ joue 30 secondes, calées sur le refrain quand on le trouve.' },
   { sel: '.lrow:not(.lhead)', title: 'Ouvrir une partition', text: 'Touche une ligne pour l’ouvrir.<br><b>Appui long</b> : renommer, supprimer ou mettre un tag.' },
   { sel: '#tagSeg', title: 'Tags', text: 'Range tes morceaux : <b>À faire</b>, <b>En cours</b>, <b>Maîtrisé</b>, et filtre la liste.' },
-  { sel: '#btnAgenda', title: 'Cours', text: 'Propose un horaire de cours, accepte ou déplace : un cours est confirmé quand vous l’avez accepté tous les deux.' },
-  { sel: '#btnPres', title: 'Présences', text: 'Qui est en ligne, et le temps passé par chaque élève sur ses partitions cette semaine.' },
+  { sel: '#btnPres', title: 'Temps de travail', text: 'Le temps passé par ton élève sur ses partitions cette semaine.' },
   { sel: '#btnTunerLib', title: 'Accordeur', text: 'Violon, alto, violoncelle, guitares, basses, ukulélé… avec tes instruments favoris.' },
   { sel: '#brandBtn', title: 'Options', text: 'Touche le logo : dossiers, partage avec ton prof, langue… et ce tuto, si tu veux le revoir.' },
 ]
@@ -2347,7 +2290,6 @@ $('#vTag').onclick = () => {
 bridge.onBack = () => {
   if (!$('#tuner').hidden) { closeTuner(); return true }
   if (!$('#settings').hidden) { $('#settings').hidden = true; return true }
-  if (!$('#tutoDlg').hidden) { $('#tutoDlg').hidden = true; return true }
   if (!$('#scoreMenu').hidden) { $('#scoreMenu').hidden = true; return true }
   if (!$('#textDlg').hidden) { $('#textCancel').click(); return true }
   if ($$('.pop').some(p => !p.hidden)) { closePops(); return true }
@@ -2489,7 +2431,7 @@ function showSummary(r) {
     const c = new Set(r.created || [])
     $('#sumBox').innerHTML = `<div class="muted small">Dossier <b>${esc(r.root)}</b> ${r.local ? 'sur la tablette' : 'sur pCloud'}</div>` +
       line(!c.has('MSCZ'), esc(r.scores.name), c.has('MSCZ') ? '— créé : mets-y tes fichiers .mscz' : `— ${r.scores.count} partition(s)`) +
-      line(!c.has('MesNotes'), 'MesNotes + Settings', `— tes annotations, et à part tes réglages, ton agenda et ton temps de travail`) +
+      line(!c.has('MesNotes'), 'MesNotes + Settings', `— tes annotations, et à part tes réglages et ton temps de travail`) +
       line(!c.has('Prof'), esc(r.prof.name), c.has('Prof') ? '— créé : ton prof y déposera ses annotations' : `— ${r.prof.count} envoi(s) du prof`)
   } else $('#sumBox').innerHTML = `<div>✅ <b>${esc(info.rootFolder || 'Dossier configuré')}</b></div>`
   $('#shOut').hidden = true; $('#shErr').hidden = true
@@ -2541,7 +2483,7 @@ function showShareMessage(me, link, pwd, upload) {
 Ouvre ce lien sur ton ordi ou ton iPad, tout se règle tout seul :
 ${PAGE_URL}#${code}
 
-(Si le lien ne marche pas : ouvre ${PAGE_URL}, « Mes élèves » → « Coller un code », et colle :
+(Si le lien ne marche pas : ouvre ${PAGE_URL}, bouton en haut → « Coller un code », et colle :
 ${code})
 
 Ensuite, ouvre un morceau et passe en Stylo pour annoter : en revenant à la liste, c'est envoyé chez moi.`
@@ -2590,9 +2532,9 @@ function paintSettings(info) {
   $$('#setRole button').forEach(b => b.classList.toggle('on', b.dataset.v === (ROLE || 'eleve')))
   $('#profReset').hidden = !TEACHER
   paintProfile()
-  $('#profNote').textContent = TEACHER ? 'Tes élèves les voient à côté de ton prénom et sur tes annotations' : 'Ton prof les voit à côté de ton prénom et sur tes annotations'
+  $('#profNote').textContent = TEACHER ? 'Ton élève les voit à côté de ton prénom et sur tes annotations' : 'Ton prof les voit à côté de ton prénom et sur tes annotations'
   $('#setRole').closest('.setrow').hidden = !!SHARE.teacher
-  $('#setRoleNote').textContent = TEACHER ? 'Tu vois les partitions de tes élèves (bouton « Élève » en haut de la liste)' : 'Tes partitions, tes annotations'
+  $('#setRoleNote').textContent = TEACHER ? 'Tu vois les partitions de ton élève (bouton à son nom, en haut de la liste)' : 'Tes partitions, tes annotations'
   $('#setDemo').checked = DEMO
   const n = lsGet('mcsz:recent', []).length
   $('#setHistCount').textContent = n ? `${n} partition${n > 1 ? 's' : ''} dans l’historique` : 'Vide'
@@ -2638,7 +2580,7 @@ $('#profEmoAll').onclick = () => {
 }
 function setProfile(p) { G.profile = Object.assign(TEACHER ? { emoji: '🎼', color: '#2f7de1' } : { emoji: '🎻', color: '#9b3fc0' }, G.profile || {}, p); saveGlobal(); paintProfile(); if (TEACHER) { paintMe(); paintTeacherColor() } else writeSettings(); presSend(true) }
 $('#setProfReset').onclick = async () => {
-  if (!confirm('Se déconnecter ? Ton prénom, ta liste d’élèves, leurs mots de passe et les annotations gardées dans ce navigateur seront effacés (celles déjà envoyées restent chez tes élèves).')) return
+  if (!confirm('Se déconnecter ? Ton prénom, les liens de ton élève et les annotations gardées dans ce navigateur seront effacés (celles déjà envoyées restent chez ton élève).')) return
   try { if (V && V.doc) await commitDoc() } catch { }
   try { Object.keys(localStorage).filter(k => k.startsWith('mcsz:') && k !== 'mcsz:role').forEach(k => localStorage.removeItem(k)) } catch { }
   try { await new Promise(r => { const q = indexedDB.deleteDatabase('mcsz-player'); q.onsuccess = q.onerror = q.onblocked = r }) } catch { }
@@ -2833,7 +2775,7 @@ document.addEventListener('pointerdown', function unlockAudio() {
   try { const c = player.ensureCtx(); if (c.state !== 'running') c.resume() } catch { }
   document.removeEventListener('pointerdown', unlockAudio, true)
 }, true)
-// stockage du navigateur : demander qu'il ne soit pas effacé (annotations, élèves, mots de passe)
+// stockage du navigateur : demander qu'il ne soit pas effacé (annotations, liens, mots de passe)
 try { navigator.storage && navigator.storage.persist && navigator.storage.persist() } catch { }
 
 // numéro de version, à côté de l'engrenage
@@ -2870,7 +2812,7 @@ $('#moreFile').onchange = e => { const list = [...e.target.files]; e.target.valu
 $('#sendFile').onchange = e => { const list = [...e.target.files]; e.target.value = ''; sendScores(list) }
 async function sendScores(list) {
   const st = curStudent(); if (!list.length || !st) return
-  if (!st.upload) { toast('Il faut le lien de dépôt de ' + st.name + ' (Mes élèves → ✎)', 5000); return }
+  if (!st.upload) { toast('Il faut le lien de dépôt de ' + st.name + ' (bouton à son nom, en haut)', 5000); return }
   let ok = 0
   for (const f of list) {
     busy('Envoi de « ' + f.name + ' » à ' + st.name + '…')
@@ -2884,52 +2826,17 @@ async function sendScores(list) {
   }
 }
 
-// ---- sauvegarde / restauration de la liste d'élèves (prof) ----
-$('#stExport').onclick = () => {
-  const data = { app: 'Partoche', kind: 'eleves', saved: new Date().toISOString(), me: lsGet('mcsz:me', ''), profile: G.profile || null, students: students(), code: studentsCode() }
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }))
-  const d = new Date(), p = n => String(n).padStart(2, '0')
-  a.download = `Partoche-eleves-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.json`
-  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-  toast('💾 Sauvegarde téléchargée (elle contient les mots de passe : garde-la pour toi)', 5000)
-}
-$('#stImport').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return
-  try {
-    const txt = await f.text()
-    if (/P1\./.test(txt) && !/^\s*\{/.test(txt)) {
-      const r = applyCode(unpackCode(txt)); if (!r) throw new Error('code illisible')
-      toast(`✓ ${r.add} élève(s) ajouté(s), ${r.upd} mis à jour`, 4000); renderStudents(); paintStudentBtn(); refreshStudentCards(); return
-    }
-    const d = JSON.parse(txt)
-    if (!d || !Array.isArray(d.students)) throw new Error('ce n’est pas une sauvegarde Partoche And Prof')
-    const l = students(); let add = 0, upd = 0
-    for (const s of d.students) {
-      if (!s || !s.link) continue
-      const i = l.findIndex(x => x.id === s.id || parseLinkCode(x.link) === parseLinkCode(s.link))
-      if (i >= 0) { l[i] = { ...l[i], ...s, id: l[i].id }; upd++ } else { l.push({ ...s, id: s.id || 's' + Date.now() + add }); add++ }
-    }
-    saveStudents(l)
-    if (d.me && !lsGet('mcsz:me', '')) { lsSet('mcsz:me', d.me); $('#stMe').value = d.me }
-    if (d.profile && !G.profile) { G.profile = d.profile; saveGlobal(); paintMe() }
-    renderStudents(); paintStudentBtn(); refreshStudentCards()
-    toast(`✓ Sauvegarde restaurée : ${add} élève(s) ajouté(s), ${upd} mis à jour`, 5000)
-    if (!share) teacherLibrary()
-  } catch (err) { toast('Restauration impossible : ' + err.message, 6000) }
-}
-
 if (_codeMsg) setTimeout(() => toast(_codeMsg, 6000), 1200)
-// coller un code (invitation d'un élève ou sauvegarde)
+// coller un code (invitation de l'élève ou sauvegarde)
 $('#stPaste').onclick = () => promptText('Colle le code reçu', '', t => {
   const r = applyCode(unpackCode(t))
   if (!r) { toast('Code illisible : il doit commencer par P1.', 5000); return }
-  toast(`✓ ${r.add} élève(s) ajouté(s), ${r.upd} mis à jour`, 4000)
-  $('#stMe').value = lsGet('mcsz:me', '') || ''; G.profile = (lsGet('mcsz:global', {}) || {}).profile || G.profile
-  paintMe(); renderStudents(); paintStudentBtn(); refreshStudentCards(); share = null; teacherLibrary()
+  toast('✓ Partitions de ' + (r.name || 'ton élève') + ' connectées', 4000)
+  G.profile = (lsGet('mcsz:global', {}) || {}).profile || G.profile
+  $('#studentsDlg').hidden = true; paintStudentBtn(); share = null; presAfterSwitch(); teacherLibrary()
 }, 'P1.…')
 $('#stCopyCode').onclick = async () => {
-  const c = studentsCode()
+  const c = backupCode()
   try { await navigator.clipboard.writeText(c); toast('📋 Code de sauvegarde copié : colle-le dans une note ou un mail à toi-même', 5000) }
   catch { promptText('Ton code de sauvegarde (copie-le)', c, () => { }) }
 }
@@ -3022,10 +2929,12 @@ function workSave(force) {
 }
 
 // =====================================================================
-//  PRÉSENCES DES ÉLÈVES (page du prof) — en ligne maintenant + temps de travail des 7 derniers jours
+//  TEMPS DE TRAVAIL DE L'ÉLÈVE (page du prof) — les 7 derniers jours
 // =====================================================================
 const fmtDur = s => { s = Math.round(s || 0); if (s < 60) return s ? '< 1 min' : '—'; const m = Math.round(s / 60); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') }
 const fmtAgo = t => { if (!t) return 'jamais vu'; const s = (Date.now() - t) / 1000; if (s < 120) return 'à l’instant'; if (s < 3600) return 'il y a ' + Math.round(s / 60) + ' min'; if (s < 86400) return 'il y a ' + Math.round(s / 3600) + ' h'; const j = Math.round(s / 86400); return 'il y a ' + j + ' jour' + (j > 1 ? 's' : '') }
+const fmtLDay = d => d.toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' })
+const fmtLTime = d => d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })
 const last7 = () => { const out = []; for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); out.push(d) } return out }
 const dowS = d => d.toLocaleDateString(LOC, { weekday: 'short' }).replace(/\.$/, ''), dowN = d => d.toLocaleDateString(LOC, { weekday: 'narrow' })
 const studentData = new Map()   // id -> { work, tags, err, at }
@@ -3033,17 +2942,11 @@ async function loadStudentData(st) {
   try {
     const pf = new PublicFolder(st.link, st.pwd); await pf.list()
     const find = n => pf.files(pf.root, c => c.name.toLowerCase() === n.toLowerCase())[0]
-    const fw = find(WORK_FILE), fs = find('!Settings.json'), fc = find(COURS_FILE) || find(OLD_FILE), fq = find('!Demandes.json')
+    const fw = find(WORK_FILE), fs = find('!Settings.json'), fq = find('!Demandes.json')
     if (fq) { try { const q = parseJ(await pf.text(fq.meta.fileid)); asksBy.set(st.id, (q && q.asks) || []); paintAsks() } catch { } }
-    // mon dernier envoi d'agenda à cet élève (dans son dossier Prof)
-    let fp = null
-    for (const x of pf.files(pf.root, c => /\.json$/i.test(c.name))) { const d = parseAnyDrop(x.meta.name); if (d && isAgendaDoc(d.doc) && d.who.toLowerCase() === myName().toLowerCase() && (!fp || d.stamp > fp.stamp)) fp = { ...x, stamp: d.stamp } }
     const rd = x => x ? pf.text(x.meta.fileid).then(parseJ).catch(() => null) : null
-    const [w, s, c, p] = await Promise.all([rd(fw), rd(fs), rd(fc), rd(fp)])
-    const scoresDir = (pf.root.contents || []).find(x => x.isfolder && /^mscz$/i.test(x.name)) || pf.root
-    const scores = pf.files(scoresDir, x => /\.(mscz|mscx)$/i.test(x.name)).map(x => x.rel).filter(r => !/(^|\/)files from /i.test(r))
-    const o = { work: w, tags: (s && s.global && s.global.tags) || {}, scores, at: Date.now() }
-    coursAbsorb(st, c, p)
+    const [w, s] = await Promise.all([rd(fw), rd(fs)])
+    const o = { work: w, tags: (s && s.global && s.global.tags) || {}, at: Date.now() }
     if (s && s.global && s.global.profile) adoptStudentLook(st, { e: s.global.profile.emoji, c: s.global.profile.color })
     studentData.set(st.id, o); return o
   } catch (e) { const o = { err: e.message, at: Date.now() }; studentData.set(st.id, o); return o }
@@ -3055,22 +2958,16 @@ function presBars(st, w) {
   const max = Math.max(1800, ...vals.map(v => v.s))
   return '<div class="pbars">' + vals.map(v => `<div class="pbar" title="${dowS(v.d)} ${v.d.getDate()} : ${fmtDur(v.s)}"><i style="height:${v.s ? Math.max(6, Math.round(v.s / max * 100)) : 0}%;background:${col}"></i><span>${dowN(v.d)}</span></div>`).join('') + '</div>'
 }
-function renderPresList() {
-  const box = $('#presList'); box.innerHTML = ''
-  for (const st of students()) {
-    const data = studentData.get(st.id), w = data && data.work, on = presOf.get(st.id)
-    const r = document.createElement('button'); r.className = 'presrow' + (presSel === st.id ? ' on' : '')
-    r.style.setProperty('--sc', st.color || '#7a7f8c')
-    const status = on ? '<span class="pon">● en ligne</span>' : (data ? (data.err ? '<span class="muted">pCloud injoignable</span>' : '<span class="muted">vu ' + fmtAgo(w && (w.seen || (w.last && w.last.t))) + '</span>') : '<span class="muted">…</span>')
-    r.innerHTML = `<span class="pemo">${esc(st.emoji || (st.name || '?').charAt(0).toUpperCase())}</span><span class="pname"><b>${esc(st.name)}</b>${status}</span>${presBars(st, w)}<span class="pweek"><b>${fmtDur(weekSecs(w))}</b><small>7 jours</small></span>`
-    r.onclick = () => { presSel = presSel === st.id ? null : st.id; renderPresList() }
-    box.appendChild(r)
-    if (presSel === st.id) box.appendChild(presDetail(st, data))
-  }
-  if (!students().length) box.innerHTML = '<p class="muted">Ajoute d’abord tes élèves (Mes élèves).</p>'
-  paintPresBtn()
+function renderPres() {
+  const box = $('#presList'), st = curStudent(); box.innerHTML = ''
+  if (!st) { box.innerHTML = '<p class="muted">Connecte d’abord ton élève.</p>'; return }
+  const data = studentData.get(st.id), w = data && data.work
+  const r = document.createElement('div'); r.className = 'presrow on'
+  r.style.setProperty('--sc', st.color || '#7a7f8c')
+  const status = pres.other ? '<span class="pon">● en ligne</span>' : (data ? (data.err ? '<span class="muted">pCloud injoignable</span>' : '<span class="muted">vu ' + fmtAgo(w && (w.seen || (w.last && w.last.t))) + '</span>') : '<span class="muted">…</span>')
+  r.innerHTML = `<span class="pemo">${esc(st.emoji || (st.name || '?').charAt(0).toUpperCase())}</span><span class="pname"><b>${esc(st.name)}</b>${status}</span>${presBars(st, w)}<span class="pweek"><b>${fmtDur(weekSecs(w))}</b><small>7 jours</small></span>`
+  box.append(r, presDetail(st, data))
 }
-let presSel = null
 function presDetail(st, data) {
   const d = document.createElement('div'); d.className = 'presdet'
   const w = data && data.work
@@ -3101,32 +2998,16 @@ function presDetail(st, data) {
   d.innerHTML = h + '</div><p class="muted small">Chaque séance : heure d’ouverture → heure de fermeture de la partition (appli au premier plan ; une mise en veille coupe la séance). « Sans y toucher » = plus de 5 min sans toucher l’écran ni écouter.</p>'
   return d
 }
-async function openPresences() {
-  $('#presDlg').hidden = false
-  renderPresList()
-  await Promise.all(students().map(async st => {
-    const [, o] = await Promise.all([loadStudentData(st), st.link ? presPollTopic(presTopicFor(st.link)) : null])
-    if (o) presOf.set(st.id, o); else presOf.delete(st.id)
-    if (!$('#presDlg').hidden) renderPresList()
-  }))
-}
-function paintPresBtn() {
-  const n = students().filter(st => presOf.has(st.id)).length
-  const b = $('#presCount'); if (!b) return
-  b.hidden = !n; b.textContent = n
+async function openPres() {
+  const st = curStudent()
+  $('#presDlg').hidden = false; renderPres()
+  if (st) { await loadStudentData(st); renderPres() }
 }
 if (TEACHER) {
   $('#btnPres').hidden = false
-  $('#btnPres').onclick = openPresences
+  $('#btnPres').onclick = openPres
   $('#presClose').onclick = () => { $('#presDlg').hidden = true }
-  $('#presRefresh').onclick = () => { studentData.clear(); openPresences() }
-  // sonde la présence de tous les élèves (pastille du bouton), toutes les 60 s
-  const sweep = async () => {
-    if (document.hidden) return
-    for (const st of students()) { if (!st.link) continue; const o = await presPollTopic(presTopicFor(st.link)); if (o) presOf.set(st.id, o); else presOf.delete(st.id) }
-    paintPresBtn(); if (!$('#presDlg').hidden) renderPresList()
-  }
-  setTimeout(sweep, 3000); setInterval(sweep, 60000)
+  $('#presRefresh').onclick = () => { studentData.clear(); openPres() }
 }
 
 // ---- langue de la page web (FR / EN / 한국어) ; l'appli Android reste en français ----
@@ -3134,462 +3015,6 @@ langPicker($('#langSel')); $('#langRow').hidden = !!native
 translateDom(document.body)
 document.querySelectorAll('a[href$="/guide.html"]').forEach(a => { a.href = a.href.replace(/guide\.html$/, guideUrl()) })
 
-
-// =====================================================================
-//  COURS & AGENDA — chaque côté écrit son fichier, lit celui de l'autre :
-//   élève : Settings/!Agenda.json      prof : « <Prof> - !Agenda - <date>.json » via le lien de dépôt
-//   un cours : { id, start 'AAAA-MM-JJTHH:MM', dur (min), ok:{e,p}, by, cancel, from, hw:{text,scores,at}, upd }
-//   fusion : pour chaque id, la version la plus récente (upd) gagne. Confirmé quand ok.e && ok.p.
-// =====================================================================
-// fichier agenda à part, des deux côtés (anciens noms !Cours… encore lus)
-var COURS_FILE = '!Agenda.json', COURS_DOC = '!Agenda', OLD_FILE = '!Cours.json', OLD_DOC = '!Cours.mscz'
-const isAgendaDoc = d => d === COURS_DOC + '.json' || d === OLD_DOC + '.json'
-const p2 = n => String(n).padStart(2, '0')
-const isoOf = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`
-const dOf = s => new Date(s)
-const lEnd = l => new Date(dOf(l.start).getTime() + (l.dur || 60) * 60000)
-const lStatus = l => l.cancel ? 'cancel' : (l.ok && l.ok.e && l.ok.p) ? 'ok' : 'wait'
-const ME = TEACHER ? 'p' : 'e', OTHER = TEACHER ? 'e' : 'p'
-// fusion prof / élève avec « propriétaires » : l'acceptation de l'élève vient de son fichier, celle du prof
-// du fichier du prof ; si l'horaire a changé, la version la plus récente gagne.
-// Le travail à faire (hw) peut être noté des deux côtés (cours sur la tablette de l'élève) : le plus récent gagne.
-const lKey = l => l.start + '|' + (l.dur || 60) + '|' + !!l.cancel
-function coursMergeOwned(profList, eleveList) {
-  const P = new Map((profList || []).map(x => [x.id, x])), E = new Map((eleveList || []).map(x => [x.id, x]))
-  const out = []
-  for (const id of new Set([...P.keys(), ...E.keys()])) {
-    const p = P.get(id), e = E.get(id)
-    if (!p || !e) { out.push(p || e); continue }
-    let r
-    if (lKey(p) !== lKey(e)) r = { ...((e.upd || 0) > (p.upd || 0) ? e : p) }
-    else r = { ...p, ok: { e: !!(e.ok && e.ok.e), p: !!(p.ok && p.ok.p) }, upd: Math.max(p.upd || 0, e.upd || 0) }
-    const hw = [p.hw, e.hw].filter(Boolean).sort((a, b) => (b.at || 0) - (a.at || 0))[0]
-    if (hw) r.hw = hw; else delete r.hw
-    out.push(r)
-  }
-  return out.sort((a, b) => a.start.localeCompare(b.start))
-}
-function coursMerge(...lists) {
-  const m = new Map()
-  for (const l of lists) for (const x of (l || [])) { if (!x || !x.id) continue; const c = m.get(x.id); if (!c || (x.upd || 0) > (c.upd || 0)) m.set(x.id, x) }
-  return [...m.values()].sort((a, b) => a.start.localeCompare(b.start))
-}
-const fmtLDay = d => d.toLocaleDateString(LOC, { weekday: 'long', day: 'numeric', month: 'long' })
-const fmtLTime = d => d.toLocaleTimeString(LOC, { hour: '2-digit', minute: '2-digit' })
-const fmtLesson = l => fmtLDay(dOf(l.start)) + ' · ' + fmtLTime(dOf(l.start)) + '–' + fmtLTime(lEnd(l))
-function waitLabel(l, otherName) {
-  const st = lStatus(l)
-  if (st === 'cancel') return '✕ Annulé'
-  if (st === 'ok') return '✓ Confirmé'
-  return l.ok[ME] ? '⏳ En attente de ' + otherName : '❓ À toi de confirmer'
-}
-
-// ---------- côté prof ----------
-const coursBy = new Map()   // id élève -> liste fusionnée
-function coursLocal(st) { return lsGet('mcsz:cours:' + st.id, []) }
-function coursAbsorb(st, studentFile, myDrop) {
-  if (!TEACHER) return
-  const before = JSON.stringify(coursBy.get(st.id) || coursLocal(st))
-  const l = coursMergeOwned(coursMerge(coursLocal(st), myDrop && myDrop.lessons), studentFile && studentFile.lessons)
-  coursBy.set(st.id, l); lsSet('mcsz:cours:' + st.id, l)
-  if (JSON.stringify(l) !== before) paintAgenda()
-}
-async function coursSendProf(st, list, quiet) {
-  coursBy.set(st.id, list); lsSet('mcsz:cours:' + st.id, list); paintAgenda()
-  if (!st.upload) { if (!quiet) toast('Il faut le lien de dépôt de ' + st.name + ' pour lui envoyer l’agenda', 5000); return }
-  try {
-    await uploadToLink(st.upload, myName(), dropName(myName(), COURS_DOC + '.json'), pretty({ app: 'Partoche', kind: 'agenda', author: myName(), updated: Date.now(), lessons: list, dispo: dispoFor(st) }))
-    if (!quiet) toast('📅 Envoyé à ' + st.name + ' ✓', 2500)
-    presPingTo(st.link, { ev: 'agenda' })
-  } catch (e) { if (!quiet) toast('Envoi de l’agenda impossible (' + e.message + ')', 6000) }
-  if (!quiet) pushDispoOthers(st.id)   // ses autres élèves voient le créneau devenir « occupé »
-}
-function allLessons() {
-  const out = []
-  for (const st of students()) for (const l of (coursBy.get(st.id) || coursLocal(st))) out.push({ l, st })
-  return out.sort((a, b) => a.l.start.localeCompare(b.l.start))
-}
-
-// ---------- côté élève ----------
-let coursMine = null
-if (!TEACHER && !DEMO) {
-  const onDisk = parseJ(nRead(COURS_FILE)) || parseJ(nRead(OLD_FILE))
-  coursMine = coursMerge((onDisk || {}).lessons, (lsGet('mcsz:cours', null) || {}).lessons || lsGet('mcsz:cours', [])) 
-  // fichier absent (nouveau dossier, ancien nom…) : on le réécrit pour que le prof le voie
-  if (coursMine.length && !parseJ(nRead(COURS_FILE))) setTimeout(() => queueFile(COURS_FILE, pretty({ app: 'Partoche', kind: 'agenda', updated: Date.now(), lessons: coursMine })), 3000)
-}
-function coursSaveStudent(list) {
-  coursMine = list; lsSet('mcsz:cours', list)
-  queueFile(COURS_FILE, pretty({ app: 'Partoche', kind: 'agenda', updated: Date.now(), lessons: list }))
-  paintAgenda()
-  setTimeout(() => presPing({ ev: 'agenda' }), 8000)   // le temps que la file d'attente écrive le fichier
-}
-async function coursSyncStudent() {
-  if (TEACHER || !coursMine || !share) return
-  const g = guestDocs.get(COURS_DOC + '.json') || guestDocs.get(OLD_DOC + '.json'); if (!g) return
-  const d = await shareJson(g.meta); if (!d || !d.lessons) return
-  if (d.dispo) lsSet('mcsz:profDispo', d.dispo)
-  const merged = coursMergeOwned(d.lessons, coursMine)
-  if (JSON.stringify(merged) !== JSON.stringify(coursMine)) {
-    const seen = lsGet('mcsz:coursSeen', {})
-    const fresh = merged.filter(l => !l.cancel && !l.ok.e && (seen[l.id] || 0) < (l.upd || 0))
-    coursSaveStudent(merged)
-    if (fresh.length) toast('📅 ' + (g.who || 'Ton prof') + ' te propose un cours : ' + fmtLesson(fresh[0]), 7000)
-  }
-  coursHomework()
-}
-function coursWho() { return TEACHER ? null : ((guestDocs.get(COURS_DOC + '.json') || guestDocs.get(OLD_DOC + '.json') || {}).who || (pres.other && pres.other.n) || 'ton prof') }
-
-// ---------- actions communes ----------
-function lessonsFor(st) { return TEACHER ? (coursBy.get(st.id) || coursLocal(st)) : (coursMine || []) }
-function commitLessons(st, list) { if (TEACHER) coursSendProf(st, list); else coursSaveStudent(list) }
-// élève : prévenir le prof par un vrai message (WhatsApp, SMS, mail…), car sa page peut être fermée
-function offerNotify(text) {
-  if (TEACHER || !native || !native.shareText) return
-  $('#ntTxt').textContent = text
-  $('#ntDlg').hidden = false
-  $('#ntSend').onclick = () => { $('#ntDlg').hidden = true; try { native.shareText(text + '\n' + PAGE_URL) } catch { } }
-  $('#ntLater').onclick = () => { $('#ntDlg').hidden = true }
-}
-const profName = () => coursWho() || 'ton prof'
-function lessonAct(st, id, fn) {
-  const list = lessonsFor(st).map(x => ({ ...x, ok: { ...(x.ok || {}) } }))
-  const l = list.find(x => x.id === id); if (!l) return
-  fn(l); l.upd = Date.now()
-  if (!TEACHER) { const s = lsGet('mcsz:coursSeen', {}); s[l.id] = l.upd; lsSet('mcsz:coursSeen', s) }
-  commitLessons(st, list)
-}
-function proposeSeries(st, starts, dur, step) {
-  const ser = 's' + Date.now().toString(36), t = Date.now()
-  const ls = starts.map((start, i) => ({ id: ser + '-' + i, series: ser, step, start, dur: +dur || 60, by: ME, ok: { [ME]: true, [OTHER]: false }, upd: t }))
-  commitLessons(st, coursMerge(lessonsFor(st), ls))
-}
-function proposeLesson(st, start, dur) {
-  const l = { id: 'c' + Date.now().toString(36), start, dur: +dur || 60, by: ME, ok: { [ME]: true, [OTHER]: false }, upd: Date.now() }
-  commitLessons(st, coursMerge(lessonsFor(st), [l]))
-}
-
-// ---------- fenêtre « proposer / déplacer » ----------
-function lessonForm({ st, lesson, start }) {
-  const dlg = $('#lessonDlg')
-  $('#lfTitle').textContent = lesson ? 'Proposer un autre horaire' : 'Proposer un cours'
-  const sel = $('#lfStudent'); sel.innerHTML = ''
-  $('#lfStudentRow').hidden = !TEACHER || !!lesson
-  if (TEACHER) for (const s of students()) { const o = document.createElement('option'); o.value = s.id; o.textContent = (s.emoji ? s.emoji + ' ' : '') + s.name; sel.appendChild(o) }
-  if (st) sel.value = st.id
-  const d = lesson ? dOf(lesson.start) : (start ? dOf(start) : (() => { const x = new Date(); x.setDate(x.getDate() + 7); x.setMinutes(0, 0, 0); return x })())
-  $('#lfDate').value = isoOf(d).slice(0, 10); $('#lfTime').value = isoOf(d).slice(11)
-  $('#lfDur').value = String((lesson && lesson.dur) || 60)
-  $('#lfRepRow').hidden = !!lesson; $('#lfRep').value = '0'; $('#lfEndRow').hidden = true; $('#lfUntil').value = ''; $('#lfCount').value = '5'
-  const dates = () => {
-    const step = +$('#lfRep').value, first = dOf($('#lfDate').value + 'T' + ($('#lfTime').value || '10:00'))
-    if (!step || lesson || isNaN(first)) return [first]
-    const until = $('#lfUntil').value ? dOf($('#lfUntil').value + 'T23:59') : null, n = Math.min(52, Math.max(1, +$('#lfCount').value || 1))
-    const out = []
-    for (let d = new Date(first); out.length < (until ? 52 : n); d.setDate(d.getDate() + step)) { if (until && d > until) break; out.push(new Date(d)) }
-    return out
-  }
-  const sum = () => {
-    $('#lfEndRow').hidden = $('#lfRep').value === '0' || !!lesson; const ds = dates()
-    const bad = ds.map(d => dispoConflict(isoOf(d), +$('#lfDur').value, lesson && lesson.id)).filter(Boolean)
-    $('#lfSum').textContent = (ds.length > 1 ? ds.length + ' cours : du ' + fmtLDay(ds[0]) + ' au ' + fmtLDay(ds[ds.length - 1]) + '. ' : '') + (bad.length ? '⚠️ ' + bad[0] + (bad.length > 1 ? ' (et ' + (bad.length - 1) + ' autre(s))' : '') : '')
-    $('#lfSum').classList.toggle('warnt', !!bad.length)
-  }
-  $('#lfBusy').hidden = !TEACHER || !!lesson
-  $('#lfBusy').onclick = () => {
-    const a = dOf($('#lfDate').value + 'T' + $('#lfTime').value); if (isNaN(a)) return
-    const z = new Date(a.getTime() + (+$('#lfDur').value) * 60000)
-    dlg.hidden = true; addBusy({ start: isoOf(a), end: isoOf(z) })
-  }
-  ;['#lfRep', '#lfCount', '#lfUntil', '#lfDate', '#lfTime', '#lfDur'].forEach(id => $(id).oninput = $(id).onchange = sum); sum()
-  dlg.hidden = false
-  $('#lfCancel').onclick = () => { dlg.hidden = true }
-  $('#lfOk').onclick = () => {
-    const s2 = TEACHER ? students().find(x => x.id === sel.value) : null
-    if (TEACHER && !s2) { toast('Choisis un élève'); return }
-    if (!$('#lfDate').value || !$('#lfTime').value) { toast('Choisis le jour et l’heure'); return }
-    { const bad = dates().map(d => dispoConflict(isoOf(d), +$('#lfDur').value, lesson && lesson.id)).filter(Boolean); if (bad.length && !confirm(bad[0] + '\nEnvoyer quand même ?')) return }
-    const iso = $('#lfDate').value + 'T' + $('#lfTime').value, dur = +$('#lfDur').value
-    dlg.hidden = true
-    const ds = dates()
-    if (lesson) lessonAct(st, lesson.id, l => { l.from = l.start; l.start = iso; l.dur = dur; l.ok = { [ME]: true, [OTHER]: false }; l.by = ME; l.cancel = false })
-    else if (ds.length > 1) proposeSeries(s2, ds.map(isoOf), dur, +$('#lfRep').value)
-    else proposeLesson(s2, iso, dur)
-    if (!lesson && ds.length > 1) { offerNotify(`Bonjour ${profName()} ! Je te propose ${ds.length} cours, ${fmtLTime(ds[0])}, du ${fmtLDay(ds[0])} au ${fmtLDay(ds[ds.length - 1])}. Tu peux accepter dans Partoche And Prof (Mon agenda) :`); return }
-    const L = { start: iso, dur }
-    offerNotify(lesson ? `Bonjour ${profName()} ! Je te propose de déplacer notre cours au ${fmtLesson(L)}. Tu peux accepter dans Partoche And Prof (Mon agenda) :` : `Bonjour ${profName()} ! Je te propose un cours le ${fmtLesson(L)}. Tu peux accepter dans Partoche And Prof (Mon agenda) :`)
-  }
-}
-
-// ---------- fenêtre d'un cours ----------
-function lessonCard(st, l) {
-  const dlg = $('#lessonView'), box = $('#lvBody')
-  const other = TEACHER ? st.name : coursWho()
-  const s = lStatus(l)
-  box.innerHTML = `<div class="lvhead" style="--sc:${(TEACHER ? st.color : (pres.other && pres.other.c)) || '#4f8cff'}">
-    <span class="pemo">${esc(TEACHER ? (st.emoji || st.name.charAt(0)) : ((pres.other && pres.other.e) || '🎼'))}</span>
-    <div><b>${esc(TEACHER ? 'Cours avec ' + st.name : 'Cours avec ' + other)}</b><div>${esc(fmtLesson(l))}</div>${l.from ? `<div class="muted small">${esc('Avant : ' + fmtLesson({ ...l, start: l.from }))}</div>` : ''}</div></div>
-    <div class="lvstate s-${s}">${esc(waitLabel(l, other))}</div>`
-  if (l.hw && (l.hw.text || (l.hw.scores || []).length)) box.innerHTML += `<div class="lvhw"><h4>À bosser</h4>${hwHtml(l.hw)}</div>`
-  const acts = $('#lvActs'); acts.innerHTML = ''
-  const btn = (txt, cls, fn) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = txt; b.onclick = () => { dlg.hidden = true; fn() }; acts.appendChild(b) }
-  const ser = l.series ? lessonsFor(st).filter(x => x.series === l.series && lStatus(x) === 'wait' && !x.ok[ME]) : []
-  if (ser.length > 1) btn('✓ Accepter les ' + ser.length + ' cours de la série', 'primary', () => {
-    const ids = new Set(ser.map(x => x.id)), now = Date.now()
-    const list = lessonsFor(st).map(x => ids.has(x.id) ? { ...x, ok: { ...x.ok, [ME]: true }, upd: now } : x)
-    if (!TEACHER) { const sn = lsGet('mcsz:coursSeen', {}); ids.forEach(i => sn[i] = now); lsSet('mcsz:coursSeen', sn) }
-    commitLessons(st, list)
-    offerNotify(`Bonjour ${profName()} ! C’est d’accord pour les ${ser.length} cours (${fmtLTime(dOf(ser[0].start))}, à partir du ${fmtLDay(dOf(ser[0].start))}) 👍`)
-  })
-  if (s === 'wait' && !l.ok[ME]) btn(ser.length > 1 ? '✓ Seulement celui-ci' : '✓ Accepter', ser.length > 1 ? '' : 'primary', () => { lessonAct(st, l.id, x => { x.ok[ME] = true }); offerNotify(`Bonjour ${profName()} ! C’est d’accord pour le cours du ${fmtLesson(l)} 👍`) })
-  if (s !== 'cancel' && lEnd(l) > new Date()) btn('🔁 Proposer un autre horaire', '', () => lessonForm({ st, lesson: l }))
-  if (s !== 'cancel' && lEnd(l) > new Date()) btn('✕ Annuler le cours', 'danger', () => { if (confirm('Annuler ce cours ?')) { lessonAct(st, l.id, x => { x.cancel = true }); offerNotify(`Bonjour ${profName()} ! Je dois annuler le cours du ${fmtLesson(l)}, désolé. Je te propose un autre horaire dès que possible.`) } })
-  if (s === 'ok') btn('📝 À bosser', '', () => hwForm(st, l))
-  if (TEACHER) btn('🎼 Ses partitions', '', () => { if (!curStudent() || curStudent().id !== st.id) { lsSet('mcsz:student', st.id); share = null; presAfterSwitch(); teacherLibrary() } $('#agendaDlg').hidden = true })
-  btn('Fermer', '', () => { })
-  dlg.hidden = false
-}
-const hwHtml = hw => (hw.text ? `<p class="hwtext">${esc(hw.text).replace(/\n/g, '<br>')}</p>` : '') + ((hw.scores || []).length ? '<div class="hwscores">' + hw.scores.map(r => `<span class="hwchip" data-rel="${esc(r)}">🎼 ${esc(baseName(r.split('/').pop()))}</span>`).join('') + '</div>' : '')
-
-// ---------- « À bosser » (saisie : prof, ou élève quand le cours se fait sur sa tablette ; élève : affichage à la fin du cours) ----------
-// dernière fois que chaque partition a été jouée (temps de travail de l'élève) : rel -> horodatage
-function lastPlayed(w) {
-  const m = {}, see = (r, t) => { if (r && t > (m[r] || 0)) m[r] = t }
-  for (const [day, per] of Object.entries((w && w.days) || {})) { const t = Date.parse(day + 'T12:00') || 0; for (const r of Object.keys(per || {})) see(r, t) }
-  for (const x of (w && w.sessions) || []) see(x.s, x.b || x.a || 0)
-  if (w && w.last) see(w.last.s, w.last.t || 0)
-  return m
-}
-async function hwForm(st, l) {
-  const dlg = $('#hwDlg')
-  $('#hwTitle').textContent = TEACHER ? 'À bosser pour ' + st.name : '📝 À bosser pour le prochain cours'
-  $('#hwSub').textContent = 'Cours du ' + fmtLesson(l)
-  $('#hwOk').textContent = TEACHER ? "Envoyer à l'élève" : 'Enregistrer'
-  $('#hwText').value = (l.hw && l.hw.text) || ''
-  const box = $('#hwScores'); box.innerHTML = '<span class="muted small">…</span>'
-  const sel = $('#hwAdd'); sel.hidden = true
-  dlg.hidden = false
-  let all, w
-  if (TEACHER) { const data = studentData.get(st.id) || await loadStudentData(st); all = data.scores || []; w = data.work }
-  else { all = files.filter(f => !f.demo).map(f => f.rel || f.name); w = work }
-  if (dlg.hidden) return
-  const when = lastPlayed(w)
-  // la partition ouverte en ce moment compte comme « jouée à l'instant »
-  if (V && V.entry && !V.entry.demo) when[V.entry.rel || V.entry.name] = Date.now()
-  const recent = all.filter(r => when[r]).sort((a, b) => when[b] - when[a])
-  const rest = all.filter(r => !when[r]).sort((a, b) => a.localeCompare(b, 'fr'))
-  // déjà noté : on reprend ; sinon on propose ce qui a été joué pendant le cours (ou, à défaut, la dernière jouée)
-  let chosen = (l.hw && l.hw.scores) ? l.hw.scores.slice() : null
-  if (!chosen) {
-    const a = dOf(l.start).getTime() - 15 * 60000, z = lEnd(l).getTime() + 30 * 60000
-    const during = ((w && w.sessions) || []).filter(x => x.b >= a && x.a <= z).map(x => x.s)
-    if (V && V.entry && !V.entry.demo && Date.now() >= a && Date.now() <= z) during.push(V.entry.rel || V.entry.name)
-    chosen = [...new Set(during)].filter(r => all.includes(r))
-    if (!chosen.length && recent[0]) chosen = [recent[0]]
-  }
-  const name = r => baseName(r.split('/').pop())
-  const T = x => (window.__t ? window.__t(x) : x)   // <select> : pas traduit automatiquement
-  const since = r => { if (!when[r]) return ''; const d = Math.round((Date.now() - when[r]) / 86400000); return ' · ' + T(d <= 0 ? 'aujourd’hui' : d === 1 ? 'hier' : 'il y a ' + d + ' j') }
-  const paint = () => {
-    box.innerHTML = chosen.length ? '' : '<span class="muted small">Aucune partition choisie</span>'
-    for (const r of chosen) {
-      const b = document.createElement('button'); b.className = 'hwpick on'; b.innerHTML = '🎼 ' + esc(name(r)) + ' <b>✕</b>'; b.title = 'Retirer'
-      b.onclick = () => { chosen = chosen.filter(x => x !== r); paint() }
-      box.appendChild(b)
-    }
-    const opt = r => `<option value="${esc(r)}">${esc(name(r) + since(r))}</option>`
-    const left = r => !chosen.includes(r)
-    sel.innerHTML = `<option value="">${esc(T('＋ Ajouter une partition…'))}</option>`
-      + (recent.some(left) ? `<optgroup label="${esc(T('Jouées récemment'))}">` + recent.filter(left).map(opt).join('') + '</optgroup>' : '')
-      + (rest.some(left) ? `<optgroup label="${esc(T('Les autres (A → Z)'))}">` + rest.filter(left).map(opt).join('') + '</optgroup>' : '')
-    sel.hidden = !all.some(left)
-  }
-  sel.onchange = () => { if (sel.value) { chosen.push(sel.value); paint() } }
-  paint()
-  if (!all.length) box.innerHTML = '<span class="muted small">Aucune partition trouvée' + (TEACHER ? ' chez ' + esc(st.name) : '') + '</span>'
-  $('#hwCancel').onclick = () => { dlg.hidden = true }
-  $('#hwOk').onclick = () => {
-    dlg.hidden = true
-    const hw = { text: $('#hwText').value.trim(), scores: chosen.slice(), at: Date.now(), by: myName() || (TEACHER ? 'Prof' : '') }
-    if (!TEACHER) { const s = lsGet('mcsz:hwSeen', {}); s[l.id] = hw.at; lsSet('mcsz:hwSeen', s); hwApplyTags(hw) }
-    lessonAct(st, l.id, x => { x.hw = hw })
-    toast(TEACHER ? '📝 Envoyé à ' + st.name + ' ✓' : '📝 Noté pour le prochain cours ✓', 2500)
-  }
-}
-// élève : les partitions à bosser passent en « À faire »
-function hwApplyTags(hw) {
-  G.tags = G.tags || {}
-  for (const r of hw.scores || []) if (!G.tags[r] || G.tags[r] === 'done') G.tags[r] = 'todo'
-  saveGlobal(); writeSettings(); if ($('#library').classList.contains('active')) renderLibrary()
-}
-function coursHomework() {
-  if (TEACHER || !coursMine) return
-  const seen = lsGet('mcsz:hwSeen', {})
-  const l = coursMine.filter(x => x.hw && x.hw.at && (seen[x.id] || 0) < x.hw.at).sort((a, b) => b.hw.at - a.hw.at)[0]
-  if (!l || !$('#hwShow').hidden) return
-  hwApplyTags(l.hw)
-  $('#hsTitle').textContent = '📝 À bosser pour le prochain cours'
-  $('#hsSub').textContent = (l.hw.by || coursWho()) + ' · cours du ' + fmtLesson(l)
-  $('#hsBody').innerHTML = hwHtml(l.hw)
-  $$('#hsBody .hwchip').forEach(c => c.onclick = () => { const e = files.find(f => (f.rel || f.name) === c.dataset.rel); if (e) { $('#hwShow').hidden = true; markHw(); openScore(e) } })
-  const markHw = () => { const s = lsGet('mcsz:hwSeen', {}); s[l.id] = l.hw.at; lsSet('mcsz:hwSeen', s) }
-  $('#hsOk').onclick = () => { $('#hwShow').hidden = true; markHw() }
-  $('#hwShow').hidden = false
-}
-
-// ---------- cours en cours : les deux en ligne autour de l'heure du cours ----------
-let liveLesson = null
-function lessonNow() {
-  const now = Date.now()
-  const pick = list => list.find(x => lStatus(x.l || x) === 'ok' && now >= dOf((x.l || x).start).getTime() - 10 * 60000 && now <= lEnd(x.l || x).getTime() + 15 * 60000)
-  if (TEACHER) { const st = curStudent(); if (!st) return null; const l = pick(lessonsFor(st)); return l ? { st, l } : null }
-  const l = pick(coursMine || []); return l ? { st: null, l } : null
-}
-function paintLive() {
-  const el = $('#liveBar'); if (!el) return
-  const n = lessonNow()
-  const otherOn = TEACHER ? (n && presOf.has(n.st.id)) || !!pres.other : !!pres.other
-  if (n && (otherOn || !TEACHER)) {   // élève : le cours peut se faire sur sa tablette, prof présent ou non
-    liveLesson = n
-    el.hidden = false
-    $('#liveTxt').textContent = '🎻 Cours en cours avec ' + (TEACHER ? n.st.name : coursWho()) + ' · jusqu’à ' + fmtLTime(lEnd(n.l))
-    $('#liveEnd').hidden = false
-    $('#liveEnd').onclick = () => hwForm(n.st, n.l)
-  } else {
-    // fin de cours (prof) : on propose de noter le travail
-    if (TEACHER && liveLesson && Date.now() > lEnd(liveLesson.l).getTime() - 5 * 60000 && !liveLesson.l.hw && !liveLesson.asked) { liveLesson.asked = true; hwForm(liveLesson.st, liveLesson.l) }
-    el.hidden = true
-  }
-}
-setInterval(paintLive, 30000)
-// prof : un cours fini ces 7 derniers jours, sans « À bosser » -> sa page lui propose de le noter (une fois par cours)
-async function hwAskMissing() {
-  if (!TEACHER || DEMO || !$('#hwDlg').hidden || !$('#hwShow').hidden) return
-  const asked = lsGet('mcsz:hwAsked', {}), now = Date.now()
-  const todo = allLessons().filter(({ l }) => lStatus(l) === 'ok' && !l.hw && !asked[l.id] && lEnd(l).getTime() < now && now - lEnd(l).getTime() < 7 * 86400000)
-  const x = todo[todo.length - 1]; if (!x) return
-  asked[x.l.id] = now; lsSet('mcsz:hwAsked', asked)
-  await loadStudentData(x.st)   // l'élève l'a peut-être déjà noté sur sa tablette
-  const l = lessonsFor(x.st).find(y => y.id === x.l.id)
-  if (!l || l.hw || !$('#hwDlg').hidden) return
-  hwForm(x.st, l)
-}
-if (TEACHER && !DEMO) { setTimeout(hwAskMissing, 9000); setInterval(hwAskMissing, 120000) }
-
-// ---------- affichage : panneau « Prochains cours », agenda semaine, « Mes cours » ----------
-let agWeek = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d })()
-function upcoming() {
-  const now = Date.now() - 60 * 60000
-  if (TEACHER) return allLessons().filter(x => lEnd(x.l).getTime() > now && !x.l.cancel)
-  return (coursMine || []).filter(l => lEnd(l).getTime() > now && !l.cancel).map(l => ({ l, st: null }))
-}
-function paintAgenda() {
-  const pend = upcoming().filter(x => lStatus(x.l) === 'wait' && !x.l.ok[ME]).length
-  const b = $('#agendaCount'); if (b) { b.hidden = !pend; b.textContent = pend }
-  const side = $('#agendaSide')
-  if (side) {
-    side.hidden = !TEACHER
-    if (TEACHER) {
-      const list = $('#sideList'); list.innerHTML = ''
-      let day = ''
-      const up = upcoming().slice(0, 12)
-      for (const { l, st } of up) {
-        const d = dOf(l.start), k = d.toDateString()
-        if (k !== day) { day = k; const h = document.createElement('div'); h.className = 'sday' + (k === new Date().toDateString() ? ' today' : ''); h.innerHTML = `<b>${d.toLocaleDateString(LOC, { day: 'numeric' })}</b><span>${esc(d.toLocaleDateString(LOC, { weekday: 'long' }) + ' · ' + d.toLocaleDateString(LOC, { month: 'long' }))}</span>`; list.appendChild(h) }
-        const it = document.createElement('button'); it.className = 'sitem s-' + lStatus(l) + (l.ok[ME] ? '' : ' mine')
-        it.style.setProperty('--sc', st.color || '#4f8cff')
-        it.innerHTML = `<i></i><span class="stime">${fmtLTime(d)} – ${fmtLTime(lEnd(l))}</span><b>${esc((st.emoji ? st.emoji + ' ' : '') + st.name)}</b><span class="sstat">${esc(waitLabel(l, st.name))}</span>`
-        it.onclick = () => lessonCard(st, l)
-        list.appendChild(it)
-      }
-      if (!up.length) list.innerHTML = '<p class="muted small">Aucun cours prévu. Propose un horaire à un élève avec ＋.</p>'
-    }
-  }
-  if (!$('#agendaDlg').hidden) renderAgenda()
-}
-function renderAgenda() {
-  const dp = dispoNow(), PX = 44
-  const H0 = Math.min(8, Math.floor(hm(dp.from) / 60)), H1 = Math.max(20, Math.ceil(hm(dp.to) / 60))
-  const grid = $('#agGrid')
-  $('#agTitle').textContent = TEACHER ? '📅 Mon agenda' : '📅 Disponibilités de ' + coursWho()
-  const days = [...Array(7)].map((_, i) => { const d = new Date(agWeek); d.setDate(d.getDate() + i); return d })
-  $('#agRange').textContent = days[0].toLocaleDateString(LOC, { day: 'numeric', month: 'short' }) + ' – ' + days[6].toLocaleDateString(LOC, { day: 'numeric', month: 'short', year: 'numeric' })
-  let h = '<div class="aghead"><span></span>' + days.map(d => `<span class="${d.toDateString() === new Date().toDateString() ? 'today' : ''}">${esc(d.toLocaleDateString(LOC, { weekday: 'short' }))} <b>${d.getDate()}</b></span>`).join('') + '</div><div class="agbody" style="height:' + (H1 - H0) * PX + 'px"><div class="aghours">'
-  for (let x = H0; x < H1; x++) h += `<span style="top:${(x - H0) * PX}px">${p2(x)}:00</span>`
-  h += '</div>'
-  days.forEach((d, i) => { h += `<div class="agcol" data-i="${i}">` + [...Array(H1 - H0)].map((_, k) => `<div class="agslot" data-h="${H0 + k}"></div>`).join('') + '</div>' })
-  h += '</div>'
-  grid.innerHTML = h
-  // indisponibilités : jours off, hors horaires, occupé
-  const cols = grid.querySelectorAll('.agcol')
-  const block = (i, a, b, cls, txt, onclick) => {
-    const top = (a / 60 - H0) * PX, ht = (b - a) / 60 * PX; if (ht <= 0) return
-    const e = document.createElement('div'); e.className = 'agbusy ' + cls; e.style.cssText = `top:${Math.max(0, top)}px;height:${ht + Math.min(0, top)}px`
-    if (txt) e.textContent = txt
-    if (onclick) { e.classList.add('click'); e.onclick = ev => { ev.stopPropagation(); onclick() } }
-    cols[i].appendChild(e)
-  }
-  days.forEach((d, i) => {
-    if ((dp.off || []).includes(d.getDay())) { block(i, H0 * 60, H1 * 60, 'off', TEACHER ? 'Jour off' : 'Pas dispo'); return }
-    block(i, H0 * 60, hm(dp.from), 'out', ''); block(i, hm(dp.to), H1 * 60, 'out', '')
-  })
-  for (const b of busyList()) {
-    const a = dOf(b.start), z = dOf(b.end)
-    days.forEach((d, i) => {
-      const d0 = new Date(d); d0.setHours(0, 0, 0, 0); const d1 = new Date(d0); d1.setDate(d1.getDate() + 1)
-      if (z <= d0 || a >= d1) return
-      const from = a < d0 ? H0 * 60 : a.getHours() * 60 + a.getMinutes(), to = z >= d1 ? H1 * 60 : z.getHours() * 60 + z.getMinutes()
-      block(i, Math.max(from, H0 * 60), Math.min(to, H1 * 60), 'busy', TEACHER ? (b.note || 'Indisponible') : 'Occupé', TEACHER && b.id ? () => busyCard(b) : null)
-    })
-  }
-  const items = (TEACHER ? allLessons() : (coursMine || []).map(l => ({ l, st: null }))).filter(x => !x.l.cancel)   // annulés : on ne les montre plus
-  for (const { l, st } of items) {
-    const d = dOf(l.start), i = Math.floor((new Date(d).setHours(0, 0, 0, 0) - agWeek.getTime()) / 86400000)
-    if (i < 0 || i > 6) continue
-    const top = ((d.getHours() + d.getMinutes() / 60) - H0) * PX, ht = Math.max(22, (l.dur || 60) / 60 * PX - 2)
-    const e = document.createElement('button'); e.className = 'agev s-' + lStatus(l)
-    e.style.cssText = `top:${top}px;height:${ht}px;--sc:${(st && st.color) || '#4f8cff'}`
-    e.innerHTML = `<b>${esc(st ? (st.emoji ? st.emoji + ' ' : '') + st.name : 'Cours')}</b><span>${fmtLTime(d)}${lStatus(l) === 'wait' ? ' · ' + esc(l.ok[ME] ? 'en attente' : 'à confirmer') : ''}</span>`
-    e.onclick = ev => { ev.stopPropagation(); lessonCard(st, l) }
-    grid.querySelectorAll('.agcol')[i].appendChild(e)
-  }
-  grid.querySelectorAll('.agslot').forEach(sl => sl.onclick = () => {
-    const d = new Date(days[+sl.parentElement.dataset.i]); d.setHours(+sl.dataset.h, 0, 0, 0)
-    if (!TEACHER) { const why = dispoConflict(isoOf(d), 60); if (why) { toast('⛔ ' + why, 3500); return } }
-    lessonForm({ st: TEACHER ? curStudent() : null, start: isoOf(d) })
-  })
-}
-function renderMyLessons() {
-  const box = $('#mlList'); box.innerHTML = ''
-  const list = (coursMine || []).filter(l => !l.cancel && lEnd(l).getTime() > Date.now() - 14 * 86400000).sort((a, b) => a.start.localeCompare(b.start))
-  for (const l of list) {
-    const past = lEnd(l) < new Date()
-    const r = document.createElement('button'); r.className = 'sitem s-' + lStatus(l) + (past ? ' past' : '') + (l.ok.e ? '' : ' mine')
-    r.innerHTML = `<i></i><span class="stime">${esc(fmtLesson(l))}</span><span class="sstat">${esc(past && lStatus(l) === 'ok' ? (l.hw ? '📝 travail noté' : 'passé') : waitLabel(l, coursWho()))}</span>`
-    r.onclick = () => { $('#myLessons').hidden = true; lessonCard(null, l) }
-    box.appendChild(r)
-  }
-  if (!list.length) box.innerHTML = '<p class="muted">Aucun cours prévu pour l’instant.</p>'
-}
-$('#mlWeek').onclick = () => { $('#myLessons').hidden = true; $('#agendaDlg').hidden = false; renderAgenda() }
-$('#btnAgenda').onclick = () => {
-  if (TEACHER) { $('#agendaDlg').hidden = false; renderAgenda(); Promise.all(students().map(loadStudentData)).then(() => { paintAgenda(); renderAgenda() }) }
-  else { $('#myLessons').hidden = false; renderMyLessons(); refreshGuest(true).then(coursSyncStudent).then(renderMyLessons) }
-}
-$('#agPrev').onclick = () => { agWeek.setDate(agWeek.getDate() - 7); renderAgenda() }
-$('#agNext').onclick = () => { agWeek.setDate(agWeek.getDate() + 7); renderAgenda() }
-$('#agToday').onclick = () => { agWeek = new Date(); agWeek.setHours(0, 0, 0, 0); agWeek.setDate(agWeek.getDate() - ((agWeek.getDay() + 6) % 7)); renderAgenda() }
-$('#agNew').onclick = () => lessonForm({ st: curStudent() })
-$('#agClose').onclick = () => { $('#agendaDlg').hidden = true }
-$('#sideNew').onclick = () => lessonForm({ st: curStudent() })
-$('#sideOpen').onclick = () => $('#btnAgenda').click()
-$('#mlNew').onclick = () => { $('#myLessons').hidden = true; lessonForm({}) }
-$('#mlClose').onclick = () => { $('#myLessons').hidden = true }
-$('#lvClose').onclick = () => { $('#lessonView').hidden = true }
-// synchro : élève toutes les 60 s via son lien de partage ; prof via la lecture des dossiers des élèves
-if (!TEACHER && !DEMO) { setTimeout(() => coursSyncStudent().catch(() => { }), 5000); setInterval(() => { if (!document.hidden) refreshGuest(true).then(coursSyncStudent).catch(() => { }) }, 60000) }
-if (TEACHER) { setTimeout(() => Promise.all(students().map(loadStudentData)).then(() => { paintAgenda(); paintAsks(); teacherTodo() }), 2500); setInterval(() => { if (!document.hidden) Promise.all(students().map(loadStudentData)).then(paintAgenda) }, 120000) }
-paintAgenda()
 
 // logo = options (sur tablette, l'engrenage peut être hors de l'écran)
 $('#brandBtn').onclick = () => openSettings(false)
@@ -3612,22 +3037,10 @@ function notifyProf(title, body, tag) {
   const T = window.__t || (x => x)
   if (canNotif() && Notification.permission === 'granted') { try { new Notification(T(title), { body: T(body), icon: 'img/logo.svg', tag: tag || undefined }) } catch { } }
 }
-function profWatch() {
-  if (!TEACHER) return
-  const pend = upcoming().filter(x => lStatus(x.l) === 'wait' && !x.l.ok[ME])
-  for (const { l, st } of pend) notifyProf('📅 ' + st.name + ' propose un cours', fmtLesson(l), 'c:' + l.id + ':' + l.upd)
-  document.title = (pend.length ? '(' + pend.length + ') ' : '') + 'Partoche And Prof'
-}
 if (TEACHER) {
-  setInterval(profWatch, 30000); setTimeout(profWatch, 5000)
-  // élève qui arrive en ligne
-  const wasOn = new Set()
-  setInterval(() => { for (const st of students()) { const on = presOf.has(st.id); if (on && !wasOn.has(st.id)) notifyProf((st.emoji ? st.emoji + ' ' : '') + st.name + ' est en ligne', 'sur Partoche And Prof', 'on:' + st.id + ':' + Math.floor(Date.now() / 1800000)); on ? wasOn.add(st.id) : wasOn.delete(st.id) } }, 20000)
   $('#notifRow').hidden = !canNotif()
   const paintNotif = () => { const p = canNotif() ? Notification.permission : 'denied'; $('#notifState').textContent = p === 'granted' ? '✓ activées' : p === 'denied' ? 'bloquées par le navigateur' : ''; $('#setNotif').hidden = p !== 'default' }
   if (canNotif()) { paintNotif(); $('#setNotif').onclick = () => Notification.requestPermission().then(paintNotif) }
-  // demande au premier clic sur l'agenda
-  $('#btnAgenda').addEventListener('click', () => { if (canNotif() && Notification.permission === 'default') Notification.requestPermission().then(paintNotif) })
 }
 // ---- couleur de l'en-tête : celle du prof (son emoji) sur sa page ----
 function paintTeacherColor() {
@@ -3653,7 +3066,7 @@ async function verifyDrop(fname, key) {
   return false
 }
 
-// ---- temps réel : abonnement ntfy (SSE) au canal du partage : présence, nouvelles annotations, agenda ----
+// ---- temps réel : abonnement ntfy (SSE) au canal du partage : présence, nouvelles annotations, avis ----
 const presDocOf = file => h32(file || '', 7)
 function presPing(extra) { presPingTo(shareCfg().link, extra) }
 function presPingTo(link, extra) {
@@ -3673,13 +3086,11 @@ function sseSync() {
     if (!o || o.r !== (TEACHER ? 'e' : 'p')) return
     o.t = Date.now()
     if (!o.off) { const was = !!pres.other; pres.other = o; if (!was) { pres.was = false } paintNet(); paintPresence() }
-    // range tout de suite le dépôt du prof (partition, agenda) ; les annotations se lisent directement, pas besoin de ranger à chaque trait
-    if (!TEACHER && (o.ev === 'agenda' || o.ev === 'score')) setTimeout(() => { try { native && native.tidyNow && native.tidyNow() } catch { } }, 1500)
+    // range tout de suite le dépôt du prof (partition) ; les annotations se lisent directement, pas besoin de ranger à chaque trait
+    if (!TEACHER && o.ev === 'score') setTimeout(() => { try { native && native.tidyNow && native.tidyNow() } catch { } }, 1500)
     if (!TEACHER && o.ev === 'ink' && V && V.doc && o.d === presDocOf(V.doc._file)) guestLayerSoon()
-    if (!TEACHER && o.ev === 'agenda') refreshGuest(true).then(coursSyncStudent).catch(() => { })
     if (!TEACHER && o.ev === 'avis') refreshGuest(true).then(asksSyncStudent).catch(() => { })
     if (TEACHER && o.ev === 'ask') { const st = curStudent(); if (st) loadStudentData(st).then(() => notifyProf('💬 ' + st.name + ' te demande ton avis', '', 'ask:' + Date.now())) }
-    if (TEACHER && o.ev === 'agenda') { const st = curStudent(); if (st) loadStudentData(st).then(paintAgenda) }
   }
 }
 setInterval(sseSync, 5000); document.addEventListener('visibilitychange', sseSync); setTimeout(sseSync, 2000)
@@ -3692,106 +3103,6 @@ function stampAgo(st) {
 }
 // le bouton du calque de l'autre suit la présence (« en direct » quand le prof est sur la même partition)
 
-
-// =====================================================================
-//  DISPONIBILITÉS DU PROF : horaires (08:00–20:00 par défaut), jours off, indisponibilités.
-//  Gardées dans ses réglages ; envoyées à chaque élève avec l'agenda, sous forme anonyme :
-//  les élèves voient « Occupé », jamais les noms des autres ni ses notes.
-// =====================================================================
-const hm = t => { const m = /^(\d{1,2}):(\d{2})/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : 0 }
-const DISPO0 = { from: '08:00', to: '20:00', off: [], busy: [] }
-function dispoNow() {
-  if (TEACHER) return Object.assign({}, DISPO0, G.dispo || {})
-  return Object.assign({}, DISPO0, lsGet('mcsz:profDispo', {}) || {})
-}
-// créneaux occupés : prof = ses indispos (avec notes) ; élève = ce qu'elle lui a envoyé (anonyme)
-function busyList() {
-  const dp = dispoNow()
-  return (dp.busy || []).filter(b => b && b.start && b.end)
-}
-// ce que voit l'élève st : indispos + cours des autres élèves, sans nom ni note
-function dispoFor(st) {
-  const dp = dispoNow(), busy = (dp.busy || []).map(b => ({ start: b.start, end: b.end }))
-  for (const o of students()) if (o.id !== st.id) for (const l of (coursBy.get(o.id) || coursLocal(o))) if (!l.cancel && lEnd(l) > new Date(Date.now() - 86400000)) busy.push({ start: l.start, end: isoOf(lEnd(l)) })
-  return { from: dp.from, to: dp.to, off: dp.off || [], busy }
-}
-// la raison si le créneau tombe mal, sinon ''
-function dispoConflict(start, dur, ignoreId) {
-  const dp = dispoNow(), a = dOf(start); if (isNaN(a)) return ''
-  const z = new Date(a.getTime() + (dur || 60) * 60000), who = TEACHER ? 'Tu n’es' : coursWho() + ' n’est'
-  if ((dp.off || []).includes(a.getDay())) return who + ' pas disponible le ' + a.toLocaleDateString(LOC, { weekday: 'long' })
-  const m0 = a.getHours() * 60 + a.getMinutes(), m1 = m0 + (dur || 60)
-  if (m0 < hm(dp.from) || m1 > hm(dp.to)) return 'En dehors des horaires (' + dp.from + ' – ' + dp.to + ')'
-  const all = TEACHER ? allLessons().filter(x => !x.l.cancel && x.l.id !== ignoreId).map(x => ({ start: x.l.start, end: isoOf(lEnd(x.l)) })).concat(busyList()) : busyList()
-  for (const b of all) if (dOf(b.start) < z && dOf(b.end) > a) return who + ' pas disponible à ce moment-là'
-  return ''
-}
-let pushT = 0
-function pushDispoOthers(exceptId) {
-  clearTimeout(pushT)
-  pushT = setTimeout(() => { for (const st of students()) if (st.id !== exceptId && st.upload) coursSendProf(st, coursBy.get(st.id) || coursLocal(st), true) }, 4000)
-}
-function saveDispo(p) { G.dispo = Object.assign({}, dispoNow(), p); saveGlobal(); paintAgenda(); if (!$('#agendaDlg').hidden) renderAgenda(); pushDispoOthers(null) }
-function addBusy(b) {
-  const note = prompt('Note (pour toi seule, tes élèves verront « Occupé ») :', '') ; if (note === null) return
-  saveDispo({ busy: [...(dispoNow().busy || []), { id: 'b' + Date.now().toString(36), start: b.start, end: b.end, note: note.trim() }] })
-  toast('⛔ Indisponibilité ajoutée', 2500)
-}
-function busyCard(b) {
-  if (!confirm((b.note ? b.note + '\n' : '') + fmtLDay(dOf(b.start)) + ' ' + fmtLTime(dOf(b.start)) + ' – ' + fmtLTime(dOf(b.end)) + '\n\nSupprimer cette indisponibilité ?')) return
-  saveDispo({ busy: (dispoNow().busy || []).filter(x => x.id !== b.id) })
-}
-// fenêtre « Mes disponibilités »
-function openDispo() {
-  const dp = dispoNow()
-  $('#dpFrom').value = dp.from; $('#dpTo').value = dp.to
-  const days = $('#dpDays'); days.innerHTML = ''
-  ;[1, 2, 3, 4, 5, 6, 0].forEach(n => {
-    const d = new Date(2026, 0, 4 + n)   // 4 janv. 2026 = dimanche
-    const b = document.createElement('button'); b.className = 'hwpick' + ((dp.off || []).includes(n) ? ' on' : '')
-    b.textContent = d.toLocaleDateString(LOC, { weekday: 'long' }); b.dataset.n = n
-    b.onclick = () => b.classList.toggle('on')
-    days.appendChild(b)
-  })
-  paintBusyList()
-  const t = new Date(); t.setDate(t.getDate() + 1)
-  $('#dpDate').value = isoOf(t).slice(0, 10); $('#dpDateEnd').value = ''; $('#dpA').value = '09:00'; $('#dpB').value = '12:00'; $('#dpAll').checked = false; $('#dpNote').value = ''
-  $('#dispoDlg').hidden = false
-}
-function paintBusyList() {
-  const box = $('#dpList'); box.innerHTML = ''
-  const list = (dispoNow().busy || []).filter(b => dOf(b.end) > new Date()).sort((a, b) => a.start.localeCompare(b.start))
-  for (const b of list) {
-    const a = dOf(b.start), z = dOf(b.end)
-    const allDay = fmtLTime(a) === '00:00' && (z - a) % 86400000 === 0
-    const r = document.createElement('div'); r.className = 'dprow'
-    r.innerHTML = `<span>⛔</span><b></b><span class="muted"></span><button class="btn chipbtn" title="Supprimer">🗑</button>`
-    r.querySelector('b').textContent = allDay ? fmtLDay(a) + ((z - a) > 86400000 ? ' → ' + fmtLDay(new Date(z - 1)) : '') + ' (journée)' : fmtLDay(a) + ' · ' + fmtLTime(a) + '–' + fmtLTime(z)
-    r.querySelector('.muted').textContent = b.note || ''
-    r.querySelector('button').onclick = () => { saveDispo({ busy: (dispoNow().busy || []).filter(x => x.id !== b.id) }); paintBusyList() }
-    box.appendChild(r)
-  }
-  if (!list.length) box.innerHTML = '<p class="muted small">Aucune indisponibilité à venir.</p>'
-}
-$('#dpAll').onchange = () => { $('#dpTimes').hidden = $('#dpAll').checked; $('#dpEndRow').hidden = !$('#dpAll').checked }
-$('#dpAdd').onclick = () => {
-  if (!$('#dpDate').value) { toast('Choisis le jour'); return }
-  let a, z
-  if ($('#dpAll').checked) { a = dOf($('#dpDate').value + 'T00:00'); z = dOf(($('#dpDateEnd').value || $('#dpDate').value) + 'T00:00'); z.setDate(z.getDate() + 1) }
-  else { a = dOf($('#dpDate').value + 'T' + $('#dpA').value); z = dOf($('#dpDate').value + 'T' + $('#dpB').value) }
-  if (!(z > a)) { toast('La fin doit être après le début'); return }
-  saveDispo({ busy: [...(dispoNow().busy || []), { id: 'b' + Date.now().toString(36), start: isoOf(a), end: isoOf(z), note: $('#dpNote').value.trim() }] })
-  $('#dpNote').value = ''; paintBusyList(); toast('⛔ Indisponibilité ajoutée', 2000)
-}
-$('#dpSave').onclick = () => {
-  const from = $('#dpFrom').value || '08:00', to = $('#dpTo').value || '20:00'
-  if (hm(to) <= hm(from)) { toast('L’heure de fin doit être après le début'); return }
-  saveDispo({ from, to, off: $$('#dpDays .hwpick.on').map(b => +b.dataset.n) })
-  $('#dispoDlg').hidden = true; toast('✓ Disponibilités enregistrées, envoyées à tes élèves', 3000)
-}
-$('#dpClose').onclick = () => { $('#dispoDlg').hidden = true }
-$('#agDispo').onclick = openDispo
-$('#agDispo').hidden = !TEACHER
 
 // ---------- éditeur de tags perso ----------
 function openLabelEditor(after) {
@@ -3826,6 +3137,15 @@ $('#setLabels') && ($('#setLabels').onclick = () => { $('#settings').hidden = tr
 const ASK_FILE = '!Demandes.json', AVIS_DOC = '!Avis'
 let asksMine = null
 if (!TEACHER && !DEMO) asksMine = ((parseJ(nRead(ASK_FILE)) || lsGet('mcsz:asks', null) || {}).asks) || []
+// élève : prévenir le prof par un vrai message (WhatsApp, SMS, mail…), car sa page peut être fermée
+const profName = () => { for (const g of guestDocs.values()) if (g.who) return g.who; return (pres.other && pres.other.n) || 'ton prof' }
+function offerNotify(text) {
+  if (TEACHER || !native || !native.shareText) return
+  $('#ntTxt').textContent = text
+  $('#ntDlg').hidden = false
+  $('#ntSend').onclick = () => { $('#ntDlg').hidden = true; try { native.shareText(text + '\n' + PAGE_URL) } catch { } }
+  $('#ntLater').onclick = () => { $('#ntDlg').hidden = true }
+}
 const avisReplies = () => lsGet('mcsz:avis', {})
 function saveAsks(list) {
   asksMine = list; lsSet('mcsz:asks', { asks: list })
@@ -3852,7 +3172,7 @@ async function asksSyncStudent() {
   if (fresh.length) toast('💬 ' + (g.who || 'Ton prof') + ' a répondu à ' + (fresh.length > 1 ? fresh.length + ' demandes' : 'ta demande'), 6000)
   paintAsks()
 }
-// prof : demandes de chaque élève + ses réponses
+// prof : demandes de l'élève + ses réponses
 const asksBy = new Map()
 function teacherReplies(st) { return lsGet('mcsz:avis:' + st.id, {}) }
 async function sendReplies(st, replies) {
@@ -3862,7 +3182,7 @@ async function sendReplies(st, replies) {
   catch (e) { toast('Envoi impossible (' + e.message + ')', 5000) }
 }
 function unanswered() {
-  if (TEACHER) { let n = 0; for (const st of students()) { const r = teacherReplies(st); for (const a of asksBy.get(st.id) || []) if (!r[a.id]) n++ } return n }
+  if (TEACHER) { const st = curStudent(); if (!st) return 0; const r = teacherReplies(st); return (asksBy.get(st.id) || []).filter(a => !r[a.id]).length }
   const r = avisReplies(), seen = lsGet('mcsz:avisSeen', {})
   return (asksMine || []).filter(a => r[a.id] && (seen[a.id] || 0) < r[a.id].at).length
 }
@@ -3876,7 +3196,7 @@ function renderAsks() {
   const item = (st, a, reply) => {
     const e = files.find(f => (f.rel || f.name) === a.rel)
     const d = document.createElement('div'); d.className = 'askrow' + (reply ? ' done' : '')
-    d.innerHTML = `<div class="askhead">${st ? `<span class="pemo" style="--sc:${st.color || '#888'}">${esc(st.emoji || st.name.charAt(0))}</span><b>${esc(st.name)}</b> · ` : ''}<span class="askscore">🎼 ${esc(baseName(a.rel.split('/').pop()))}</span><span class="muted small">${esc(fmtLDay(new Date(a.at)))}</span></div><p class="askq"></p>`
+    d.innerHTML = `<div class="askhead"><span class="askscore">🎼 ${esc(baseName(a.rel.split('/').pop()))}</span><span class="muted small">${esc(fmtLDay(new Date(a.at)))}</span></div><p class="askq"></p>`
     d.querySelector('.askq').textContent = a.text
     if (reply) { const r = document.createElement('p'); r.className = 'askr'; r.textContent = reply.text; d.appendChild(r) }
     if (TEACHER) {
@@ -3885,89 +3205,30 @@ function renderAsks() {
       bt.onclick = () => { const t = ta.value.trim(); if (!t) return; const rs = { ...teacherReplies(st), [a.id]: { text: t, at: Date.now() } }; sendReplies(st, rs) }
       d.append(ta, bt)
     }
-    if (e) { const o = document.createElement('button'); o.className = 'btn chipbtn'; o.textContent = 'Ouvrir la partition'; o.onclick = () => { $('#asksDlg').hidden = true; if (TEACHER && curStudent() && curStudent().id !== st.id) { lsSet('mcsz:student', st.id); share = null; presAfterSwitch(); teacherLibrary(); return } openScore(e) }; d.appendChild(o) }
+    if (e) { const o = document.createElement('button'); o.className = 'btn chipbtn'; o.textContent = 'Ouvrir la partition'; o.onclick = () => { $('#asksDlg').hidden = true; openScore(e) }; d.appendChild(o) }
     box.appendChild(d)
   }
   if (TEACHER) {
-    for (const st of students()) { const r = teacherReplies(st); for (const a of (asksBy.get(st.id) || []).slice().sort((x, y) => (!!r[x.id] - !!r[y.id]) || y.at - x.at)) item(st, a, r[a.id]) }
+    const st = curStudent(); if (st) { const r = teacherReplies(st); for (const a of (asksBy.get(st.id) || []).slice().sort((x, y) => (!!r[x.id] - !!r[y.id]) || y.at - x.at)) item(st, a, r[a.id]) }
   } else {
     const r = avisReplies(), seen = lsGet('mcsz:avisSeen', {})
     for (const a of (asksMine || []).slice().sort((x, y) => y.at - x.at)) { item(null, a, r[a.id]); if (r[a.id]) seen[a.id] = r[a.id].at }
     lsSet('mcsz:avisSeen', seen); setTimeout(paintAsks, 0)
   }
-  if (!box.childElementCount) box.innerHTML = '<p class="muted">' + (TEACHER ? 'Aucune demande de tes élèves pour l’instant.' : 'Aucune demande. Dans la liste, appui long sur une partition → « Demander l’avis de mon prof ».') + '</p>'
+  if (!box.childElementCount) box.innerHTML = '<p class="muted">' + (TEACHER ? 'Aucune demande de ton élève pour l’instant.' : 'Aucune demande. Dans la liste, appui long sur une partition → « Demander l’avis de mon prof ».') + '</p>'
 }
-$('#btnAsks').onclick = () => { $('#asksDlg').hidden = false; renderAsks(); if (TEACHER) Promise.all(students().map(loadStudentData)).then(renderAsks); else refreshGuest(true).then(asksSyncStudent).then(renderAsks).catch(() => { }) }
+$('#btnAsks').onclick = () => { $('#asksDlg').hidden = false; renderAsks(); if (TEACHER) { const st = curStudent(); if (st) loadStudentData(st).then(renderAsks) } else refreshGuest(true).then(asksSyncStudent).then(renderAsks).catch(() => { }) }
 $('#asksClose').onclick = () => { $('#asksDlg').hidden = true }
-if (!TEACHER && !DEMO) { setTimeout(() => asksSyncStudent().catch(() => { }), 6000); setInterval(() => { if (!document.hidden) asksSyncStudent().catch(() => { }) }, 60000) }
+if (!TEACHER && !DEMO) { setTimeout(() => asksSyncStudent().catch(() => { }), 6000); setInterval(() => { if (!document.hidden && !player.playing) refreshGuest(true).then(asksSyncStudent).catch(() => { }) }, 60000) }
 setTimeout(paintAsks, 1000)
 
-// ---- prof : à l'ouverture de la page, ce qui attend une réponse passe en premier ----
-let todoShown = false
-function teacherTodo(force) {
-  if (!TEACHER || (todoShown && !force)) return
-  const pend = upcoming().filter(x => lStatus(x.l) === 'wait' && !x.l.ok[ME])
-  const nAsk = unanswered()
-  if (!pend.length && !nAsk) { if (force) toast('Rien en attente 👍'); return }
-  todoShown = true
-  const box = $('#todoList'); box.innerHTML = ''
-  const T = window.__t || (x => x)
-  // une série (ex. tous les vendredis) = une seule ligne
-  const groups = []
-  for (const x of pend) { const g = x.l.series && groups.find(g => g.st.id === x.st.id && g.series === x.l.series); if (g) g.ls.push(x.l); else groups.push({ st: x.st, series: x.l.series, ls: [x.l] }) }
-  for (const { st, ls } of groups) {
-    const l = ls[0], many = ls.length > 1
-    const r = document.createElement('div'); r.className = 'todorow'
-    r.style.setProperty('--sc', st.color || '#4f8cff')
-    const what = many ? T('propose {0} cours').replace('{0}', ls.length) : T(l.from ? 'propose de déplacer le cours' : 'propose un cours')
-    const when = many ? T('à partir du') + ' ' + fmtLesson(l) : fmtLesson(l) + (l.from ? ' (' + T('avant :') + ' ' + fmtLesson({ ...l, start: l.from }) + ')' : '')
-    r.innerHTML = `<span class="pemo">${esc(st.emoji || st.name.charAt(0))}</span><div><b>${esc(st.name)}</b> <span class="notr">${esc(what)}</span><div class="muted small notr">${esc(when)}</div></div>`
-    const ok = document.createElement('button'); ok.className = 'btn primary'; ok.textContent = many ? T('✓ Tout accepter') : '✓ Accepter'
-    ok.onclick = () => {
-      const ids = new Set(ls.map(x => x.id)), now = Date.now()
-      commitLessons(st, lessonsFor(st).map(x => ids.has(x.id) ? { ...x, ok: { ...x.ok, [ME]: true }, upd: now } : x))
-      r.remove(); if (!box.childElementCount) $('#todoDlg').hidden = true
-    }
-    const see = document.createElement('button'); see.className = 'btn'; see.textContent = 'Voir'
-    see.onclick = () => { $('#todoDlg').hidden = true; lessonCard(st, l) }
-    r.append(ok, see); box.appendChild(r)
-  }
-  if (nAsk) {
-    const r = document.createElement('div'); r.className = 'todorow'
-    r.innerHTML = `<span class="pemo">💬</span><div class="notr"><b>${esc(T(nAsk > 1 ? '{0} demandes d’avis' : '{0} demande d’avis').replace('{0}', nAsk))}</b> ${esc(T('sans réponse'))}</div>`
-    const b = document.createElement('button'); b.className = 'btn primary'; b.textContent = 'Répondre'
-    b.onclick = () => { $('#todoDlg').hidden = true; $('#btnAsks').click() }
-    r.appendChild(b); box.appendChild(r)
-  }
-  $('#todoDlg').hidden = false
+// prof : relit les demandes ; à l'ouverture de la page, celles sans réponse s'affichent d'elles-mêmes
+if (TEACHER && !DEMO) {
+  const read = async () => { const st = curStudent(); if (st) await loadStudentData(st) }
+  setTimeout(() => read().then(() => { if (unanswered() && $('#library').classList.contains('active') && !$$('.dlg').some(d => !d.hidden)) { $('#asksDlg').hidden = false; renderAsks() } }), 2500)
+  setInterval(() => { if (!document.hidden) read() }, 120000)
 }
-$('#todoAgenda').onclick = () => { $('#todoDlg').hidden = true; $('#btnAgenda').click() }
-$('#todoLater').onclick = () => { $('#todoDlg').hidden = true }
 
-
-// ---------- Tuto pour les élèves (prof) : la page « démarrer », à partager ----------
-const TUTO_URL = PAGE_URL + 'demarrer.html'
-const tutoMsg = () => `Bonjour ! Pour nos cours, installe Partoche And Prof sur ta tablette 🎻
-Tout est expliqué ici, étape par étape (10 minutes) :
-${TUTO_URL}
-
-À la fin, l'appli te prépare un message à m'envoyer : je te retrouve alors dans ma liste d'élèves.`
-function openTuto() {
-  const f = $('#tutoFrame')
-  if (!f.src) f.src = 'demarrer.html'
-  $('#tutoWa').href = 'https://wa.me/?text=' + encodeURIComponent(tutoMsg())
-  $('#tutoMail').href = 'mailto:?subject=' + encodeURIComponent('Partoche And Prof : pour nos cours de musique') + '&body=' + encodeURIComponent(tutoMsg())
-  $('#tutoOpen').href = 'demarrer.html'
-  $('#tutoDlg').hidden = false
-}
-$('#btnTuto').onclick = openTuto
-$('#tutoClose').onclick = () => { $('#tutoDlg').hidden = true }
-$('#tutoShare').onclick = async () => {
-  if (navigator.share) { try { await navigator.share({ title: 'Partoche And Prof', text: tutoMsg() }); return } catch (e) { if (e && e.name === 'AbortError') return } }
-  try { await navigator.clipboard.writeText(tutoMsg()); toast('Message copié : colle-le à ton élève (WhatsApp, SMS, email…)', 4000) } catch { toast('Utilise WhatsApp ou Email ci-dessous') }
-}
-$('#tutoCopy').onclick = async () => { try { await navigator.clipboard.writeText(TUTO_URL); toast('Lien copié') } catch { prompt('Lien du tuto :', TUTO_URL) } }
-$('#stTuto').onclick = () => { $('#studentsDlg').hidden = true; openTuto() }
 Object.defineProperty(window, '__V', { get: () => V })   // débogage
 
 // ---------- temps passé sur la partition ouverte : cette séance + total cumulé ----------
@@ -4055,7 +3316,7 @@ async function actShow() {
   box.innerHTML = '<p class="muted">Lecture de ton pCloud…</p>'
   try { if (!share || Date.now() - share.t > 30000) await connectShare() } catch (e) { box.innerHTML = '<p class="muted">pCloud injoignable : ' + esc(e.message) + '</p>'; return }
   const g = guestDocs.get(ACT_DOC + '.json'), d = g && await shareJson(g.meta)
-  const who = (g && g.who) || coursWho()
+  const who = (g && g.who) || profName()
   $('#actTitle').textContent = '👀 Activité de ' + who
   const ss = ((d && d.sessions) || []).slice().sort((a, b) => b.a - a.a)
   const live = pres.other ? `<p class="actlive">🟢 ${esc(who)} est sur la page en ce moment</p>` : ''
